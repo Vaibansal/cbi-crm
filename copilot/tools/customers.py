@@ -6,9 +6,9 @@ from datetime import timedelta
 from .. import repo
 from ..domain import actions, messaging, nba, rules as suitability
 from ..domain.calc import age_on, emi, rupees
-from ..domain.catalogue import QUESTION
+from ..domain.catalogue import PRODUCTS, QUESTION
 from ..domain.likelihood import CATEGORY_WORDS, purpose_payments, score
-from ..domain.signals import ended_emis, enough
+from ..domain.signals import ended_emis
 from .leads import LEFT_OUT_WORDS, headline, source
 from .registry import Context, ToolError, tool
 
@@ -17,14 +17,16 @@ TIERS = {"1": "High value", "2": "Mid value", "3": "Standard", "insufficient_his
 
 
 @tool("find_customer", "Look up a customer in the RM's portfolio by name, to get the customer_id.",
-      {"name": {"type": "string"}}, ["name"])
+      {"name": {"type": "string"}}, ["name"],
+      title="Looked up the customer", summary=lambda d: f"{len(d['matches'])} match")
 def find_customer(ctx: Context, name: str) -> dict:
     return {"matches": repo.find_by_name(ctx.conn, ctx.portfolios, name)}
 
 
 @tool("get_customer_profile",
       "Profile of one customer: work, value tier, holdings, open applications, promises and recent conversations.",
-      ID, ["customer_id"])
+      ID, ["customer_id"],
+      title="Read the customer profile")
 def get_customer_profile(ctx: Context, customer_id: str) -> dict:
     c = ctx.customer(customer_id)
     held = [d for d in c.deposits if d.closed_on is None]
@@ -42,7 +44,8 @@ def get_customer_profile(ctx: Context, customer_id: str) -> dict:
 @tool("get_transaction_insights",
       "What the customer's account transactions show: income pattern, repayments, finished loans and larger payments "
       "that may sit behind a plan. A pattern is a prompt for a question, never proof of a need.",
-      ID, ["customer_id"])
+      ID, ["customer_id"],
+      title="Read account activity", summary=lambda d: f"{len(d['larger_payments'])} larger payments, {len(d['finished_repayments'])} finished repayments")
 def get_transaction_insights(ctx: Context, customer_id: str) -> dict:
     c, today = ctx.customer(customer_id), ctx.now.date()
     recent = [p for p in c.payments if (today - p.posted_on).days <= 92]
@@ -58,23 +61,28 @@ def get_transaction_insights(ctx: Context, customer_id: str) -> dict:
                                  "category": CATEGORY_WORDS[p.category]} for p in larger[:8]]}
 
 
+def _suitable(data: dict) -> str:
+    ready = [p["name"] for p in data["products"] if p["status"] == "recommendable"]
+    return "Suitable now: " + ", ".join(ready) if ready else "Nothing to pitch"
+
+
 @tool("recommend_products",
       "Run the suitability rules for all products for one customer. Returns what to discuss first, what is blocked or "
       "needs information, every rule checked, and private notes for the RM. Use for 'what should I discuss with X'.",
-      ID, ["customer_id"])
+      ID, ["customer_id"],
+      title="Checked product rules", summary=_suitable)
 def recommend_products(ctx: Context, customer_id: str) -> dict:
     c, today = ctx.customer(customer_id), ctx.now.date()
     names = repo.product_names(ctx.conn)
-    results = {p: suitability.assess(c, p, ctx.rules, ctx.now, ctx.period_end) for p in suitability.RECOMMENDABLE}
+    results = {p: suitability.assess(c, p, ctx.rules, ctx.now, ctx.period_end) for p in PRODUCTS}
     band_order = {"high": 0, "medium": 1, "low": 2, None: 3}
     ranked = sorted(results.values(), key=lambda r: (r.disposition != "recommendable", not r.promise, band_order[r.band]))
     products = []
     for r in ranked:
-        basis = r.basis
+        basis, raised = r.basis, suitability.on_record(c, r.product, r.signals)
         item = {"product": r.product, "name": names[r.product], "status": r.disposition, "band": r.band, "intent": r.intent,
                 "ask": QUESTION[r.product] if r.intent == "likely" else None,
-                "raised": bool(r.evidence) or any(f.product == r.product for f in c.facts) or enough(r.signals)
-                          or any(a["product"] == r.product for a in c.open_applications),
+                "raised": bool(r.evidence) or raised,
                 "reason": headline(r, today) if r.disposition == "recommendable" else LEFT_OUT_WORDS.get(r.reason, r.reason),
                 "evidence": source(basis, today),
                 "checks": [{"rule": k.name, "passed": k.passed, "detail": k.detail} for k in r.checks]}
@@ -88,8 +96,6 @@ def recommend_products(ctx: Context, customer_id: str) -> dict:
             held_code = blocked
         else:
             # Advice is worth showing only where the customer has actually raised the product.
-            raised = (any(f.product == r.product for f in c.facts) or any(a["product"] == r.product for a in c.open_applications)
-                      or enough(r.signals))
             held_code = r.reason if raised and r.reason != "no_need" else None
         if held_code:
             item["next_best"] = actions.explain(c, held_code, r, ctx.rules, ctx.now, ctx.rm["name"])
@@ -108,20 +114,23 @@ def recommend_products(ctx: Context, customer_id: str) -> dict:
 
 
 @tool("search_notes", "Search the words in notes and call transcripts of the RM's own customers.",
-      {"words": {"type": "string", "description": "Words to look for, for example: kitchen renovation"}}, ["words"])
+      {"words": {"type": "string", "description": "Words to look for, for example: kitchen renovation"}}, ["words"],
+      title="Searched notes", summary=lambda d: f"{len(d['matches'])} notes found")
 def search_notes(ctx: Context, words: str) -> dict:
     return {"matches": repo.search_notes(ctx.conn, ctx.portfolios, words, ctx.now)}
 
 
 @tool("get_relationships", "Family, employer and business links of a customer that may be used in a sales conversation.",
-      ID, ["customer_id"])
+      ID, ["customer_id"],
+      title="Looked at relationships")
 def get_relationships(ctx: Context, customer_id: str) -> dict:
     c = ctx.customer(customer_id)
     return {"customer_id": c.id, "name": c.name, "links": repo.relationships(ctx.conn, ctx.portfolios, c.id),
             "note": "Context only. A link never makes anyone eligible and is never mentioned in a message."}
 
 
-@tool("get_todays_tasks", "The RM's open promises and follow-ups, most urgent first.")
+@tool("get_todays_tasks", "The RM's open promises and follow-ups, most urgent first.",
+      title="Checked your tasks", summary=lambda d: f"{len(d['tasks'])} open")
 def get_todays_tasks(ctx: Context) -> dict:
     today = ctx.now.date()
     return {"tasks": [{**t, "urgency": "overdue" if t["due_on"] < today else "due_today" if t["due_on"] == today else "upcoming"}
@@ -129,7 +138,8 @@ def get_todays_tasks(ctx: Context) -> dict:
 
 
 @tool("calculate_emi", "Monthly instalment for an illustration. Always use this instead of working it out yourself.",
-      {"amount": {"type": "number"}, "months": {"type": "integer"}}, ["amount", "months"])
+      {"amount": {"type": "number"}, "months": {"type": "integer"}}, ["amount", "months"],
+      title="Calculated the EMI")
 def calculate_emi(ctx: Context, amount: float, months: int) -> dict:
     limits = ctx.rules["PL"]
     if not (limits["min_amount"] <= amount <= limits["max_amount"]

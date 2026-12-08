@@ -13,16 +13,28 @@ It ranks six products: personal loan, auto loan, home loan, credit card, term de
 deposit. A customer can be on a list because they **asked**, or because their records make it **likely**. Why each
 rule is what it is: [product design](docs/product-design.md).
 
-It runs on **CBI Bank**, a fictional bank with synthetic data.
+It runs on **CBI Bank**, a fictional bank with synthetic data. A hosted copy is at
+[crm.bansalbuilds.com](https://crm.bansalbuilds.com) (sign-in shared separately).
 
 **The idea behind the design: the language model handles language, code handles decisions.** The model
 understands the request, picks tools and writes. The bank's rules decide who is suitable and how customers rank.
 So the same question gives the same list, every rank can be explained, and a model mistake cannot make an
 ineligible customer eligible.
 
+## What it does, and where
+
+| Capability | How | Code |
+|---|---|---|
+| Retrieve customer and transaction data | Typed tools over Postgres, limited to the RM's own portfolio | [tools/](copilot/tools), [repo.py](copilot/repo.py) |
+| Identify high-value customers | Top 10% by relationship value within their segment | [ranking.py](copilot/domain/ranking.py) |
+| Estimate likelihood to buy | Heuristics: what they asked, and signals in their transactions, scored with reasons | [signals.py](copilot/domain/signals.py), [likelihood.py](copilot/domain/likelihood.py) |
+| Recommend suitable products | Eligibility rules for six products, then the next best action | [rules.py](copilot/domain/rules.py), [nba.py](copilot/domain/nba.py) |
+| Write personalised outreach | One message per customer from their own records, checked, then approved by the RM | [messages.py](copilot/tools/messages.py) |
+| Break down the task and keep context | A plan and act loop, one saved thread per conversation | [graph.py](copilot/agent/graph.py) |
+
 ## Setup
 
-Needs **Python 3.12**. No database server, Node or build step: Postgres is embedded. Tested on Windows.
+Needs **Python 3.12**. No database server, Node or build step: Postgres is embedded. Runs on Windows, and on Linux (the hosted copy).
 
 ```powershell
 python -m venv .venv
@@ -52,7 +64,7 @@ phrasings.
 | Command | What it does |
 |---|---|
 | `python -m copilot --reset` | Rebuilds the database, so a demo starts clean |
-| `python -m pytest -q` | 116 tests, no key needed |
+| `python -m pytest -q` | 118 tests, no key needed |
 | `python -m evals` | Evaluates the system without a model |
 | `python -m evals --ai` | The same with the model (needs a key) |
 
@@ -120,9 +132,30 @@ flowchart TB
 | Orchestration | `copilot/agent/` | Plans and runs tool calls, holds conversation context |
 | Tools | `copilot/tools/` | The only things the agent can do |
 | Domain | `copilot/domain/` | No database, no model. Same input, same output |
-| Data | `copilot/repo.py`, `data/` | Schema, queries, rules and data generator |
+| Data | `copilot/repo.py`, `data/` | Schema, all the product's queries, rules and data generator |
 
 The dashboard and the chat use the same domain functions, so they cannot disagree (a test checks this).
+
+## Extending it
+
+Each kind of change has one place to go. The first two are covered by [tests](tests/test_extending.py).
+
+| To add | Change | Left untouched |
+|---|---|---|
+| A capability for the agent | One `@tool` function in [tools/](copilot/tools), with its input schema, step title and summary | Agent loop, validation, API. A new kind of result panel is one entry in [artifacts.js](web/artifacts.js) |
+| A loan or card product | A product and rule block in [settings.json](data/settings.json), and its names in [catalogue.py](copilot/domain/catalogue.py) | Rules, ranking, tools, screens |
+| A buying signal | A detector in [signals.py](copilot/domain/signals.py), switched on per product in settings; wording for it in [messaging.py](copilot/domain/messaging.py) | Everything that uses signals |
+| Another model or provider | A class matching [brain.py](copilot/agent/brain.py), returned by `model_brain` | Agent loop, tools, rules |
+| The bank's own systems | The loaders in [repo.py](copilot/repo.py), which hand plain objects to the rules | Rules, ranking, agent |
+| A trained likelihood model | `score` in [likelihood.py](copilot/domain/likelihood.py) | Eligibility and ranking |
+
+Not yet that easy: personal loan, term deposit and overdraft have rules of their own; messaging is written for
+WhatsApp, so email or SMS would need their own permission and checks; and the no-AI keyword planner has to be
+taught the words for anything new.
+
+**To scale**, the app keeps its records in Postgres (`DATABASE_URL` points it at a managed one). Conversation
+memory and the dashboard cache live in the server process, so several servers would need a shared checkpointer and
+cache, and search would need an index built ahead of time.
 
 ## Execution flow
 
@@ -143,9 +176,9 @@ sequenceDiagram
     Tools-->>Agent: top 5, reasons, each stage's count, who was left out
     Agent->>Model: tool result
     Model-->>Agent: draft_messages(the 5 ids)
-    Agent->>Tools: choose route, write, check each one
+    Agent->>Tools: check permission, write, check each one
     Tools-->>Agent: drafts waiting for approval
-    Model-->>RM: short answer; list and drafts on screen
+    Model-->>RM: short answer, with the list and drafts on screen
     RM->>Tools: approve, edit or discard each draft
 ```
 
@@ -178,7 +211,7 @@ inputs, outputs, timing, model, tokens, cost and rule version.
 | `search_notes` | Full-text search in notes and transcripts |
 | `get_todays_tasks` | Open promises and follow-ups |
 | `calculate_emi` | Instalment illustration, so the model never does arithmetic |
-| `draft_messages` | Choose the allowed route, write, check |
+| `draft_messages` | Check the customer may be messaged, write, check the wording |
 | `check_message` | Check wording the RM proposes |
 
 A tool is one decorated function with a name, a description and an input schema
@@ -192,6 +225,7 @@ on screen.
 
 1. **Value.** Relationship value is everything the customer holds with or owes to the bank on their personal accounts:
    savings, current and fixed deposits, investments, loan and card balances. "High value" is the top 10% in their segment.
+   It is worked out from monthly balances when the data is built, as a bank's overnight job would.
 2. **Eligible and open** ([rules.py](copilot/domain/rules.py)). Hard rules come first (age, credit score, late
    payments, income, existing debt, business use), then whether it is reasonable to raise it: no open application,
    not already held, not declined or asked to wait. Salary credited to the bank for three months proves itself.
@@ -258,7 +292,7 @@ Everyone held back also comes with what the records show and what to do about it
 | Model mishears a call | Statements are "proposed" until the RM confirms; a quote not in the transcript is dropped |
 | RM asks for another RM's customers | Tools reach customers only through portfolio-scoped lookups; the refusal is logged |
 | Instructions hidden in notes or transcripts | The model has no tool that sends, confirms or edits, and cannot change the RM identity |
-| Writer leaks financial data | It receives only name, topic, the customer's quote, dates and promise |
+| Writer leaks private data | It is given no balances, income, score or transactions. Past conversation notes are given, so checks block money, health and family |
 
 ## Evaluation
 
@@ -337,6 +371,7 @@ copilot/
   login.py          sign-in for a hosted copy
   portfolio.py      dashboard, customer table and 360 data
   calls.py          call → proposed statements → RM confirmation → new ranking
+  drafts.py         edit, approve or discard a message
   repo.py           database queries
   observability.py  read-only views for the System log
 data/               schema, rules, 39 hand-written cases, seeded data generator

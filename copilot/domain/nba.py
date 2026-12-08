@@ -25,6 +25,7 @@ NOTHING_TO_DO = ("messaged_recently", "needed_after_period", "prefers_secured")
 def next_actions(c: Customer, results: dict, rules: dict, now: datetime, rm_name: str,
                  limit: int = 3) -> list[dict]:
     today, found = now.date(), []
+    today_task = lambda task: [actions.remind("Remind me today", task, today)]
 
     def add(kind: str, title: str, why: list[str], how: str, product: str | None = None, weight: float = 0,
             buttons: list | None = None, say: str | None = None) -> None:
@@ -40,15 +41,15 @@ def next_actions(c: Customer, results: dict, rules: dict, now: datetime, rm_name
         step = app["next_action"] or "Follow up"
         add("application", f"{step} for the {NOUN.get(app['product'], 'open')} application",
             [f"Opened {actions.day(app['opened_on'])}, with {app['case_owner']}."], "call", app["product"],
-            buttons=[actions._remind("Remind me today", f"{step}: {NOUN.get(app['product'], 'open')} application", today)])
+            buttons=today_task(f"{step}: {NOUN.get(app['product'], 'open')} application"))
     if c.kyc_valid_until and c.kyc_valid_until <= today + timedelta(days=30):
         verb = "expired" if c.kyc_valid_until < today else "expires"
         add("renewal", "Renew KYC", [f"KYC {verb} {actions.day(c.kyc_valid_until)}."], "call",
-            buttons=[actions._remind("Remind me today", "Renew KYC", today)])
+            buttons=today_task("Renew KYC"))
     for d in c.deposits:
         if d.closed_on is None and d.matures_on and today <= d.matures_on <= today + timedelta(days=30):
             add("renewal", f"Talk about the deposit maturing {actions.day(d.matures_on)}", [f"{rupees(d.amount)} is due back."],
-                "call", "TD", weight=d.amount, buttons=[actions._remind("Remind me today", "Discuss renewing the deposit", today)])
+                "call", "TD", weight=d.amount, buttons=today_task("Discuss renewing the deposit"))
 
     promised = {p.product for p in c.promises}
     open_for = {x["product"] for x in c.open_applications}
@@ -66,11 +67,11 @@ def next_actions(c: Customer, results: dict, rules: dict, now: datetime, rm_name
             if result.intent == "likely":
                 why = [f"{p['label']}: {p['detail']}" for p in points.parts]
                 add("likely", f"Ask: {QUESTION[product]}", why, how, product, weight=points.total,
-                    buttons=[actions._remind("Remind me today", f"Ask about {a(product)}", today)])
+                    buttons=today_task(f"Ask about {a(product)}"))
             elif blocked is None and product not in promised:
                 basis = result.basis
                 add("asked", f"Discuss {a(product)}", [f"They said: “{basis.quote}”"] if basis else [], how, product,
-                    weight=points.total, buttons=[actions._remind("Remind me today", f"Discuss {a(product)}", today)])
+                    weight=points.total, buttons=today_task(f"Discuss {a(product)}"))
             elif blocked and blocked not in NOTHING_TO_DO:
                 told = actions.explain(c, blocked, result, rules, now, rm_name)
                 add("unblock", told["next"], told["facts"], "call", product, weight=points.total,
@@ -82,7 +83,7 @@ def next_actions(c: Customer, results: dict, rules: dict, now: datetime, rm_name
     quiet = (today - c.last_contact.date()).days if c.last_contact else None
     if quiet is not None and quiet >= 90:
         add("check_in", "Call to check in", [f"No contact for {quiet} days."], "call", weight=quiet,
-            buttons=[actions._remind("Remind me today", "Call to check in", today)])
+            buttons=today_task("Call to check in"))
 
     found.sort(key=lambda x: (ORDER.index(x["kind"]), -x["weight"]))
     return found[:limit]

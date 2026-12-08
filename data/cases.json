@@ -35,7 +35,7 @@
       "last_whatsapp_inbound": "2026-12-08T18:30:00+05:30",
       "facts": [{"kind": "interest", "product": "PL", "stated_at": "2026-12-08T18:30:00+05:30", "channel": "whatsapp", "status": "confirmed", "quote": "Hi Neha, I want to redo our kitchen before my parents visit. What would a personal loan look like?", "purpose": "home_repairs", "use": "personal", "needed_on": "2026-12-27"}],
       "expected": {"tier": "1", "PL": ["recommendable", "recent_interest", "high"], "TD": ["no_current_recommendation", "no_need"], "route": "message", "notes": []}},
-    {"id": "C03", "payments": ["wedding_services"], "name": "Aman Verma", "portfolio": "P02", "work_type": "salaried", "language": "hinglish", "tests": "Winner: Hinglish template, cheaper-option note for a solely owned deposit",
+    {"id": "C03", "payments": ["wedding_services"], "name": "Aman Verma", "portfolio": "P02", "work_type": "salaried", "language": "hinglish", "tests": "Winner: Hinglish message, cheaper-option note for a solely owned deposit",
       "deposits": [{"amount": 3000000, "holders": "sole", "lien": false, "matures_on": "2027-10-13"}],
       "facts": [{"kind": "interest", "product": "PL", "stated_at": "2026-12-03T12:40:00+05:30", "channel": "call", "status": "confirmed", "quote": "Shaadi ke kharch ke liye personal loan lena pad sakta hai, kitni EMI banegi?", "purpose": "wedding", "use": "personal", "needed_on": "2026-12-30"}],
       "expected": {"tier": "1", "PL": ["recommendable", "recent_interest", "high"], "TD": ["no_current_recommendation", "no_need"], "OD": ["recommendable", "matching_need", "medium"], "route": "message", "notes": ["cheaper_option"]}},

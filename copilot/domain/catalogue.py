@@ -1,8 +1,12 @@
-"""The products the assistant can rank, and the words used for them. Their rules and signals are in the settings."""
+"""The products the assistant can rank, listed here and nowhere else. Their rules and signals are in the settings."""
 from __future__ import annotations
 
-PRODUCTS = ("PL", "AL", "HL", "CC", "TD", "OD")
-NOUN = {"PL": "personal loan", "AL": "auto loan", "HL": "home loan", "CC": "credit card", "TD": "term deposit", "OD": "overdraft"}
+# code: name on screen, name in a sentence
+LABELS = {"PL": ("Personal loan", "personal loan"), "AL": ("Auto loan", "auto loan"), "HL": ("Home loan", "home loan"),
+          "CC": ("Credit card", "credit card"), "TD": ("Term deposit", "term deposit"),
+          "OD": ("Overdraft against deposit", "overdraft")}
+PRODUCTS = tuple(LABELS)
+NOUN = {code: noun for code, (_, noun) in LABELS.items()}
 # What an RM can ask when a pattern, not the customer, suggests the product.
 QUESTION = {
     "PL": "Are there any bigger expenses coming up that you are planning for?",
@@ -17,3 +21,9 @@ QUESTION = {
 def a(product: str) -> str:
     """"an auto loan", "a home loan"."""
     return f"{'an' if NOUN[product][0] in 'aeiou' else 'a'} {NOUN[product]}"
+
+
+def products() -> dict[str, dict]:
+    """For the screens."""
+    return {code: {"label": label, "noun": noun} for code, (label, noun) in LABELS.items()}
+

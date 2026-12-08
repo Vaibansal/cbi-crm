@@ -86,8 +86,12 @@ export function money(value) {
 }
 
 export const WORK = { salaried: 'Salaried', professional: 'Professional', business_owner: 'Business owner' };
-export const PRODUCT = { PL: 'Personal loan', AL: 'Auto loan', HL: 'Home loan', CC: 'Credit card', TD: 'Term deposit', OD: 'Overdraft against deposit' };
-export const NOUN = { PL: 'personal loan', AL: 'auto loan', HL: 'home loan', CC: 'credit card', TD: 'term deposit', OD: 'overdraft' };
+// Filled from the server at start-up, so a new product needs no change here.
+export const PRODUCT = {};
+export const NOUN = {};
+export function useProducts(products) {
+  for (const [code, p] of Object.entries(products)) { PRODUCT[code] = p.label; NOUN[code] = p.noun; }
+}
 export const aProduct = (code) => `${'aeiou'.includes(NOUN[code][0]) ? 'an' : 'a'} ${NOUN[code]}`;
 // Where a lead comes from: the customer said so, or their records suggest it.
 export const INTENT = { asked: 'Asked', likely: 'Likely' };

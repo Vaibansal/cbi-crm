@@ -1,4 +1,5 @@
-"""All SQL lives here. Every read of customer data is limited to the RM's own portfolio."""
+"""All the product's SQL lives here (the System log's read-only views are in observability.py).
+Reads of customer data are limited to the RM's own portfolio."""
 from __future__ import annotations
 
 import uuid
@@ -307,3 +308,100 @@ def save_agent_run(conn, **run) -> None:
     columns = ", ".join(run)
     marks = ", ".join(f"%({k})s" for k in run)
     conn.execute(f"INSERT INTO crm.agent_run ({columns}) VALUES ({marks})", run)
+
+
+def banking_since(conn, customer_id: str):
+    return conn.execute("""SELECT min(a.opened_on) AS since FROM bank.account a JOIN bank.account_holder h USING (account_id)
+                           WHERE h.party_id = %s""", [customer_id]).fetchone()["since"]
+
+
+def recent_chats(conn, customer_id: str, rm_id: str, now: datetime) -> list[dict]:
+    return conn.execute("""SELECT occurred_at, channel, body FROM crm.interaction
+                           WHERE customer_id = %s AND rm_id = %s AND occurred_at <= %s ORDER BY occurred_at DESC LIMIT 3""",
+                        [customer_id, rm_id, now]).fetchall()
+
+
+def conversations(conn, rm_id: str) -> list[dict]:
+    return conn.execute("""
+        SELECT session_id, (array_agg(question ORDER BY ctid))[1] AS title, count(*) AS turns
+        FROM crm.agent_run WHERE rm_id = %s AND kind = 'question' GROUP BY session_id ORDER BY max(asked_at) DESC, min(ctid) DESC
+        LIMIT 30""", [rm_id]).fetchall()
+
+
+def turns(conn, rm_id: str, session_id: str) -> list[dict]:
+    """The saved turns of one conversation, oldest first."""
+    return conn.execute("""
+        SELECT run_id, question, answer, memory, trace, results, mode, model_version AS model, duration_ms, rule_version,
+               input_tokens, output_tokens, cost_usd::float AS cost_usd, jsonb_array_length(steps) AS tool_calls
+        FROM crm.agent_run WHERE rm_id = %s AND session_id = %s AND kind = 'question' ORDER BY ctid""",
+                        [rm_id, session_id]).fetchall()
+
+
+def draft_states(conn, draft_ids: list[str]) -> dict[str, dict]:
+    return {d["draft_id"]: d for d in conn.execute(
+        "SELECT draft_id, status, coalesce(edited_body, body) AS message FROM crm.message_draft WHERE draft_id = ANY(%s)",
+        [draft_ids])}
+
+
+def edit_draft(conn, draft_id: str, text: str, problems: list[dict], status: str) -> None:
+    conn.execute("UPDATE crm.message_draft SET edited_body = %s, check_results = %s, status = %s WHERE draft_id = %s",
+                 [text, Jsonb(problems), status, draft_id])
+
+
+def close_draft(conn, draft_id: str, status: str, recommendation_id: str, rm_id: str, action: str, now: datetime) -> None:
+    conn.execute("UPDATE crm.message_draft SET status = %s WHERE draft_id = %s", [status, draft_id])
+    conn.execute("INSERT INTO crm.rm_action VALUES (%s,%s,%s,%s,NULL,%s)", [new_id("a"), recommendation_id, rm_id, action, now])
+
+
+def drafts_for(conn, customer_id: str, rm_id: str) -> list[dict]:
+    return conn.execute("""SELECT d.draft_id, d.status, d.created_at, coalesce(d.edited_body, d.body) AS message
+        FROM crm.message_draft d JOIN crm.recommendation r USING (recommendation_id) JOIN crm.query_run q USING (run_id)
+        WHERE r.customer_id = %s AND q.rm_id = %s ORDER BY d.created_at DESC, d.ctid DESC LIMIT 5""",
+                        [customer_id, rm_id]).fetchall()
+
+
+def save_call(conn, interaction_id: str, customer_id: str, rm_id: str, occurred_at, language: str, transcript: str) -> None:
+    conn.execute("INSERT INTO crm.interaction VALUES (%s,%s,%s,'call','inbound',%s,%s,%s)",
+                 [interaction_id, customer_id, rm_id, occurred_at, language, transcript])
+
+
+def call(conn, interaction_id: str, rm_id: str) -> dict | None:
+    return conn.execute("SELECT * FROM crm.interaction WHERE interaction_id = %s AND rm_id = %s",
+                        [interaction_id, rm_id]).fetchone()
+
+
+def propose_fact(conn, fact: dict, customer_id: str, interaction_id: str, said_at, model: str) -> None:
+    """What was heard in a call. It counts for nothing until the RM confirms it."""
+    conn.execute("""INSERT INTO crm.fact (fact_id, customer_id, interaction_id, kind, product_id, stated_at, quote,
+                      purpose, use_of_funds, amount, term_months, needed_on, lump_sum, defer_until, status, model_version)
+                    VALUES (%(fact_id)s, %(customer)s, %(interaction)s, %(kind)s, %(product)s, %(at)s, %(quote)s,
+                      %(purpose)s, %(use_of_funds)s, %(amount)s, %(term_months)s, %(needed_on)s, %(lump_sum)s,
+                      %(defer_until)s, 'proposed', %(model)s)""",
+                 {**fact, "customer": customer_id, "interaction": interaction_id, "at": said_at, "model": model})
+
+
+def proposed_fact(conn, fact_id: str, interaction_id: str) -> dict | None:
+    return conn.execute("SELECT * FROM crm.fact WHERE fact_id = %s AND interaction_id = %s AND status = 'proposed'",
+                        [fact_id, interaction_id]).fetchone()
+
+
+def correct_fact(conn, fact_id: str, heard: dict, changes: dict) -> None:
+    """Keeps what was heard beside the correction. The caller must pass known column names only."""
+    conn.execute("UPDATE crm.fact SET proposed_value = %s WHERE fact_id = %s", [Jsonb(heard), fact_id])
+    for column, value in changes.items():
+        conn.execute(f"UPDATE crm.fact SET {column} = %s WHERE fact_id = %s", [value, fact_id])
+
+
+def decide_fact(conn, fact_id: str, accepted: bool, rm_id: str, now: datetime) -> None:
+    conn.execute("UPDATE crm.fact SET status = %s, decided_by = %s, decided_at = %s WHERE fact_id = %s",
+                 ["confirmed" if accepted else "rejected", rm_id, now, fact_id])
+
+
+def add_promise(conn, customer_id: str, rm_id: str, product: str | None, what: str, due_on, interaction_id: str,
+                now: datetime) -> str:
+    task_id = new_id("t")
+    conn.execute("""INSERT INTO crm.task (task_id, customer_id, rm_id, product_id, kind, description, due_on, status,
+                      interaction_id, confirmed_at) VALUES (%s,%s,%s,%s,'promise',%s,%s,'open',%s,%s)""",
+                 [task_id, customer_id, rm_id, product, what, due_on, interaction_id, now])
+    return task_id
+

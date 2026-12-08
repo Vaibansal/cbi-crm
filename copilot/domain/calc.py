@@ -24,3 +24,8 @@ def rupees(value: float) -> str:
         head, tail = head[:-2], head[-2:] + "," + tail
     grouped = f"{head},{tail}" if head else tail
     return ("-" if value < 0 else "") + "₹" + grouped
+
+
+def day(d) -> str:
+    """"9 December", the way dates are written to the RM and the customer."""
+    return f"{d.day} {d:%B}"

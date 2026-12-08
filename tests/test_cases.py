@@ -8,6 +8,7 @@ from datetime import datetime
 import pytest
 
 from copilot import config, repo
+from copilot.domain.catalogue import PRODUCTS
 from copilot.domain import messaging, ranking, rules as suitability
 from copilot.tools import context, run_tool
 
@@ -23,7 +24,7 @@ def test_customer(conn, case):
     customer = ctx.customer(case["id"])
     expected = case["expected"]
     assert customer.tier == expected["tier"]
-    results = {p: suitability.assess(customer, p, ctx.rules, ctx.now, ctx.period_end) for p in suitability.RECOMMENDABLE}
+    results = {p: suitability.assess(customer, p, ctx.rules, ctx.now, ctx.period_end) for p in PRODUCTS}
     for product, result in results.items():
         if product not in expected:
             assert result.disposition != "recommendable", f"{product} was not expected for {case['id']}"

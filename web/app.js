@@ -1,5 +1,5 @@
 // The shell: a slim menu on the left and one page beside it. Pages build their own content from state.
-import { h, api, store, forget, currentRm, initials } from './lib.js';
+import { h, api, store, forget, currentRm, initials, useProducts } from './lib.js';
 import { icon } from './icons.js';
 import { askPage, resetAsk, openAsk, followUp } from './ask.js';
 import { dashboardPage } from './dashboard.js';
@@ -70,4 +70,5 @@ window.addEventListener('hashchange', () => {
   redraw();
 });
 store.info = await api('/session');
+useProducts(store.info.products);
 redraw();

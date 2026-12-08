@@ -21,7 +21,8 @@ from langgraph.graph import END, START, StateGraph
 from .. import config as settings, db, repo
 from ..domain.catalogue import NOUN
 from ..tools import context, run_tool
-from .brain import Turn
+from ..tools.registry import TOOLS
+from .brain import Turn, model_brain
 from .keyword import KeywordBrain
 
 MAX_STEPS = 8
@@ -34,48 +35,6 @@ class State(TypedDict):
     results: list                               # tool calls made for the current question
     pending: list                               # tool calls waiting to run
     answer: str
-
-
-def describe(name: str, args: dict, result: dict) -> str:
-    """A one-line account of a step, for the RM."""
-    if not result["ok"]:
-        return result["message"]
-    data = result["data"]
-    if name == "find_leads":
-        f = data["funnel"]
-        return (f"{f['in_portfolio']} in your portfolio, {f['after_value_filter']} after your filters, "
-                f"{f['suitable']} suitable, {f['reachable']} reachable, {f['returned']} returned")
-    if name == "draft_messages":
-        counts = {s: sum(d["status"] == s for d in data["drafts"]) for s in ("draft", "blocked", "refused")}
-        said = {"draft": "ready for your approval", "blocked": "need a fix", "refused": "not allowed"}
-        return ", ".join(f"{n} {said[s]}" for s, n in counts.items() if n)
-    if name == "find_customer":
-        return f"{len(data['matches'])} match"
-    if name == "recommend_products":
-        ready = [p["name"] for p in data["products"] if p["status"] == "recommendable"]
-        return "Suitable now: " + ", ".join(ready) if ready else "Nothing to pitch"
-    if name == "get_transaction_insights":
-        return f"{len(data['larger_payments'])} larger payments, {len(data['finished_repayments'])} finished repayments"
-    if name == "get_todays_tasks":
-        return f"{len(data['tasks'])} open"
-    if name in ("search_notes",):
-        return f"{len(data['matches'])} notes found"
-    if name == "find_worth_exploring":
-        return f"{len(data['customers'])} people"
-    if name == "plan_my_day":
-        return f"{len(data['actions'])} actions, most urgent first"
-    if name == "check_message":
-        return "Passes the checks" if data["allowed"] else f"Blocked: {data['problems'][0]['detail']}"
-    return "Done"
-
-
-TITLES = {"find_leads": "Ranked your customers", "draft_messages": "Wrote and checked messages",
-          "find_customer": "Looked up the customer", "get_customer_profile": "Read the customer profile",
-          "recommend_products": "Checked product rules", "get_transaction_insights": "Read account activity",
-          "search_notes": "Searched notes", "get_relationships": "Looked at relationships",
-          "get_todays_tasks": "Checked your tasks",
-          "calculate_emi": "Calculated the EMI", "check_message": "Checked the wording",
-          "find_worth_exploring": "Found people worth a question", "plan_my_day": "Worked out your next actions"}
 
 
 def evidence(result: dict) -> dict:
@@ -165,8 +124,9 @@ def act(state: State, config: RunnableConfig) -> dict:
             result = {"ok": False, "error": "database", "message": f"The database call failed ({type(error).__name__}).", "ms": 0}
         results.append({"name": call["name"], "input": call["input"], "result": result})
         memory = remember(memory, call["name"], call["input"], result)
-        emit({"type": "step", "tool": call["name"], "title": TITLES.get(call["name"], call["name"]), "input": call["input"],
-              "ok": result["ok"], "summary": describe(call["name"], call["input"], result), "ms": result["ms"],
+        known = TOOLS.get(call["name"])
+        emit({"type": "step", "tool": call["name"], "title": known.title if known else call["name"], "input": call["input"],
+              "ok": result["ok"], "summary": known.summary(result["data"]) if result["ok"] else result["message"], "ms": result["ms"],
               "model_calls": model_calls(writer, mark), "evidence": evidence(result),
               "stages": result["data"].get("stages", []) if result["ok"] else []})
         if result["ok"]:
@@ -192,9 +152,7 @@ GRAPH = build()
 
 def earlier(conn, rm_id: str, session_id: str) -> tuple[list, dict]:
     """The saved turns of a conversation, so it can be picked up after a restart."""
-    rows = conn.execute("""SELECT question, answer, memory FROM crm.agent_run
-                           WHERE rm_id = %s AND session_id = %s AND kind = 'question' ORDER BY ctid""",
-                        [rm_id, session_id]).fetchall()
+    rows = repo.turns(conn, rm_id, session_id)
     messages = []
     for row in rows[-6:]:
         messages += [{"role": "user", "content": row["question"]},
@@ -209,8 +167,7 @@ def ask(rm_id: str, session_id: str, question: str, use_ai: bool | None = None):
     with db.connect() as conn:
         fallback = KeywordBrain([r["name"] for r in repo.rms(conn)])
         if use_ai:
-            from .claude import ClaudeBrain
-            brain = ClaudeBrain()
+            brain = model_brain()
         else:
             brain = fallback
         ctx = context(conn, rm_id, question=question, writer=brain if use_ai else None, model=brain.model)

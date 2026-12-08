@@ -7,6 +7,7 @@ from datetime import date
 from .. import repo
 from ..domain import actions, nba, ranking, rules as suitability
 from ..domain.catalogue import NOUN, PRODUCTS, QUESTION, a
+from ..domain.calc import day as spell
 from ..domain.messaging import PURPOSE_WORDS
 from .registry import Context, ToolError, tool
 
@@ -33,7 +34,7 @@ LEFT_OUT_ORDER = ["below_top_n", "open_application", "no_whatsapp_permission", "
 
 
 def when(day: date, today: date) -> str:
-    return {0: "today", 1: "tomorrow", -1: "yesterday"}.get((day - today).days, f"{day.day} {day:%B}")
+    return {0: "today", 1: "tomorrow", -1: "yesterday"}.get((day - today).days, spell(day))
 
 
 def headline(result, today: date) -> str:
@@ -64,7 +65,7 @@ def source(fact, today: date) -> dict | None:
     if not fact:
         return None
     channel = {"call": "Call", "whatsapp": "WhatsApp", "branch": "Branch visit", "email": "Email"}[fact.channel]
-    return {"quote": fact.quote, "channel": channel, "date": f"{fact.stated_at.day} {fact.stated_at:%B}", "fact_id": fact.id,
+    return {"quote": fact.quote, "channel": channel, "date": spell(fact.stated_at), "fact_id": fact.id,
             "interaction_id": fact.interaction_id}
 
 
@@ -117,7 +118,9 @@ def stages(customers: list, filters: ranking.Filters, funnel: dict, read_ms: int
        "whatsapp_reachable_only": {"type": "boolean", "description": "Only customers who can be messaged on WhatsApp. Default true."},
        "needed_by": {"type": "string", "description": "Last date of the period, YYYY-MM-DD. Default: end of this month."},
        "portfolio_owner": {"type": "string", "description": "Set only if the user names another relationship manager's customers"}},
-      ["product"])
+      ["product"], title="Ranked your customers",
+      summary=lambda d: "{in_portfolio} in your portfolio, {after_value_filter} after your filters, {suitable} suitable, "
+                        "{reachable} reachable, {returned} returned".format(**d["funnel"]))
 def find_leads(ctx: Context, product: str, limit: int = 5, high_value_only: bool = True, work_types: list | None = None,
                only_high_likelihood: bool = False, whatsapp_reachable_only: bool = True, needed_by: str | None = None,
                portfolio_owner: str | None = None) -> dict:
@@ -162,7 +165,8 @@ def find_leads(ctx: Context, product: str, limit: int = 5, high_value_only: bool
 @tool("plan_my_day",
       "The next best action for the RM's customers, most urgent first: promises, stuck applications, renewals, people who "
       "asked, then likely opportunities. Use for 'what should I do today' or 'who needs me now'.",
-      {"limit": {"type": "integer", "description": "How many customers, 1 to 20. Default 8."}})
+      {"limit": {"type": "integer", "description": "How many customers, 1 to 20. Default 8."}},
+      title="Worked out your next actions", summary=lambda d: f"{len(d['actions'])} actions, most urgent first")
 def plan_my_day(ctx: Context, limit: int = 8) -> dict:
     rows = []
     for c in ctx.book():
@@ -186,7 +190,8 @@ def plan_my_day(ctx: Context, limit: int = 8) -> dict:
 @tool("find_worth_exploring",
       "High-value customers with no stated need, with a discovery question for each. Use when the user wants more names "
       "than qualify, or asks who else to speak to. These are not leads and must not be pitched.",
-      {"limit": {"type": "integer"}})
+      {"limit": {"type": "integer"}},
+      title="Found people worth a question", summary=lambda d: f"{len(d['customers'])} people")
 def find_worth_exploring(ctx: Context, limit: int = 5) -> dict:
     customers = ctx.book()
     return {"customers": ranking.worth_exploring(customers, ctx.rules, ctx.now, ctx.period_end, max(1, min(limit, 20)))}

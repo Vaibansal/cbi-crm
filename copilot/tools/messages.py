@@ -5,6 +5,7 @@ import re
 
 from .. import repo
 from ..domain import messaging, rules as suitability
+from ..domain.calc import day
 from ..domain.catalogue import NOUN, PRODUCTS
 from .leads import LEFT_OUT_WORDS
 from .registry import Context, ToolError, tool
@@ -13,17 +14,14 @@ from .registry import Context, ToolError, tool
 def writing_brief(ctx: Context, c, result) -> dict:
     """What the writer is given about one person. No balances, income, score or transactions."""
     basis = result.basis
-    opened = ctx.conn.execute("""SELECT min(a.opened_on) AS since FROM bank.account a JOIN bank.account_holder h USING (account_id)
-                                 WHERE h.party_id = %s""", [c.id]).fetchone()["since"]
-    chats = ctx.conn.execute("""SELECT occurred_at, channel, body FROM crm.interaction
-                                WHERE customer_id = %s AND rm_id = %s AND occurred_at <= %s ORDER BY occurred_at DESC LIMIT 3""",
-                             [c.id, ctx.rm["rm_id"], ctx.now]).fetchall()
+    opened = repo.banking_since(ctx.conn, c.id)
+    chats = repo.recent_chats(ctx.conn, c.id, ctx.rm["rm_id"], ctx.now)
     return {"customer_first_name": c.preferred_name, "rm_name": ctx.rm["name"].split()[0], "bank": messaging.BANK,
             "language": "Hinglish in Latin script" if c.language == "hinglish" else "English",
             "product": NOUN[result.product],
             "what_they_said": basis.quote if basis else None,
             "topic": messaging.PURPOSE_WORDS.get(basis.purpose if basis else None),
-            "needed_by": f"{basis.needed_on.day} {basis.needed_on:%B}" if basis and basis.needed_on else None,
+            "needed_by": day(basis.needed_on) if basis and basis.needed_on else None,
             "promise": result.promise.what if result.promise else None,
             "occasion": messaging.occasion(result) if result.intent == "likely" else None,
             "long_standing_customer": True if opened and (ctx.now.date() - opened).days > 365 * 5 else None,
@@ -52,7 +50,7 @@ def model_review(ctx: Context, c, result, text: str) -> tuple[list[dict], str]:
 
 
 def write_free_form(ctx: Context, people: list, instructions: str | None) -> dict[str, tuple[str, str | None, list[str]]]:
-    """people: [(customer, result)]. One request writes them all, code checks each, one request verifies them.
+    """people: [(customer, result)]. Each is written by its own request, checked by code, then verified by another.
     Whatever fails is rewritten once, then replaced by the plain wording.
 
     Returns {customer id: (text, model or None, what was rejected on the way)}."""
@@ -71,7 +69,7 @@ def write_free_form(ctx: Context, people: list, instructions: str | None) -> dic
             for c, result in waiting:
                 text = texts.get(c.id, "")
                 found = messaging.check_message(text, result, ctx.rm["name"])
-                # Written together, so make sure no other customer's name has crossed over.
+                # Make sure no other customer's name has crossed over.
                 other = next((n for i, n in names.items() if i != c.id and n != c.preferred_name
                               and re.search(rf"\b{re.escape(n)}\b", text)), None)
                 if other:
@@ -97,13 +95,19 @@ def write_free_form(ctx: Context, people: list, instructions: str | None) -> dic
     return done
 
 
+def _tally(drafts: list[dict]) -> str:
+    said = {"draft": "ready for your approval", "blocked": "need a fix", "refused": "not allowed"}
+    counts = {words: sum(d["status"] == status for d in drafts) for status, words in said.items()}
+    return ", ".join(f"{n} {words}" for words, n in counts.items() if n)
+
+
 @tool("draft_messages",
       "Write a personal WhatsApp draft for each customer from what they said, their past conversations and the reason "
       "they are on the list. Every draft is checked. Call after find_leads.",
       {"customer_ids": {"type": "array", "items": {"type": "string"}},
        "product": {"type": "string", "enum": list(PRODUCTS)},
        "instructions": {"type": "string", "description": "Tone or length wishes from the RM."}},
-      ["customer_ids", "product"])
+      ["customer_ids", "product"], title="Wrote and checked messages", summary=lambda d: _tally(d["drafts"]))
 def draft_messages(ctx: Context, customer_ids: list, product: str, instructions: str | None = None) -> dict:
     if not 1 <= len(customer_ids) <= 20:
         raise ToolError("bad_input", "Give between 1 and 20 customers.")
@@ -138,7 +142,8 @@ def draft_messages(ctx: Context, customer_ids: list, product: str, instructions:
 
 @tool("check_message", "Check wording the RM proposes against the message rules, before it is used.",
       {"customer_id": {"type": "string"}, "text": {"type": "string"}, "product": {"type": "string", "enum": list(PRODUCTS)}},
-      ["customer_id", "text"])
+      ["customer_id", "text"], title="Checked the wording",
+      summary=lambda d: "Passes the checks" if d["allowed"] else f"Blocked: {d['problems'][0]['detail']}")
 def check_message(ctx: Context, customer_id: str, text: str, product: str = "PL") -> dict:
     c = ctx.customer(customer_id)
     result = suitability.assess(c, product, ctx.rules, ctx.now, ctx.period_end)

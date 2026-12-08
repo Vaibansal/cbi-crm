@@ -8,8 +8,6 @@ from __future__ import annotations
 import time
 from datetime import date, datetime, timedelta
 
-from psycopg.types.json import Jsonb
-
 from . import config, repo
 from .agent import keyword_extract
 from .domain.catalogue import PRODUCTS
@@ -41,8 +39,7 @@ def read_call(ctx: Context, customer_id: str, transcript: str, occurred_at: date
     extraction = extraction or keyword_extract.extract(transcript, occurred_at.date())
 
     interaction_id = repo.new_id("i")
-    ctx.conn.execute("""INSERT INTO crm.interaction VALUES (%s,%s,%s,'call','inbound',%s,%s,%s)""",
-                     [interaction_id, customer.id, ctx.rm["rm_id"], occurred_at, customer.language, transcript])
+    repo.save_call(ctx.conn, interaction_id, customer.id, ctx.rm["rm_id"], occurred_at, customer.language, transcript)
     facts = []
     for item in extraction.facts:
         if item.quote.strip() not in transcript:   # a quote the customer never said is not evidence
@@ -56,13 +53,7 @@ def read_call(ctx: Context, customer_id: str, transcript: str, occurred_at: date
                "purpose": item.purpose, "use_of_funds": item.use_of_funds, "amount": item.amount,
                "term_months": item.term_months, "needed_on": _day(item.needed_on), "lump_sum": item.lump_sum,
                "defer_until": _day(item.defer_until)}
-        ctx.conn.execute("""INSERT INTO crm.fact (fact_id, customer_id, interaction_id, kind, product_id, stated_at, quote,
-                              purpose, use_of_funds, amount, term_months, needed_on, lump_sum, defer_until, status, model_version)
-                            VALUES (%(fact_id)s, %(customer)s, %(interaction)s, %(kind)s, %(product)s, %(at)s, %(quote)s,
-                              %(purpose)s, %(use_of_funds)s, %(amount)s, %(term_months)s, %(needed_on)s, %(lump_sum)s,
-                              %(defer_until)s, 'proposed', %(model)s)""",
-                         {**row, "customer": customer.id, "interaction": interaction_id, "at": occurred_at,
-                          "model": model or "patterns"})
+        repo.propose_fact(ctx.conn, row, customer.id, interaction_id, occurred_at, model or "patterns")
         facts.append({**row, "needed_on": row["needed_on"] and row["needed_on"].isoformat(),
                       "defer_until": row["defer_until"] and row["defer_until"].isoformat()})
     promises = [{"product": p.product, "what": p.what, "due_on": p.due_on} for p in extraction.promises if _day(p.due_on)]
@@ -86,16 +77,14 @@ def _top(ctx: Context) -> list[dict]:
 
 def confirm_call(ctx: Context, interaction_id: str, decisions: list[dict], promises: list[dict]) -> dict:
     """decisions: [{fact_id, accept, changes?}]. Returns how the personal-loan top five moved."""
-    call = ctx.conn.execute("SELECT * FROM crm.interaction WHERE interaction_id = %s AND rm_id = %s",
-                            [interaction_id, ctx.rm["rm_id"]]).fetchone()
+    call = repo.call(ctx.conn, interaction_id, ctx.rm["rm_id"])
     if not call:
         raise ToolError("not_found", "No such call.")
     customer = ctx.customer(call["customer_id"])
     before = _top(ctx)
     corrected = 0
     for decision in decisions:
-        fact = ctx.conn.execute("SELECT * FROM crm.fact WHERE fact_id = %s AND interaction_id = %s AND status = 'proposed'",
-                                [decision.get("fact_id"), interaction_id]).fetchone()
+        fact = repo.proposed_fact(ctx.conn, decision.get("fact_id"), interaction_id)
         if not fact:
             raise ToolError("bad_input", "That statement is not waiting for a decision.")
         changes = {}
@@ -111,21 +100,16 @@ def confirm_call(ctx: Context, interaction_id: str, decisions: list[dict], promi
         if changes:
             corrected += 1
             heard = {k: str(fact[k]) if fact[k] is not None else None for k in changes}
-            ctx.conn.execute("UPDATE crm.fact SET proposed_value = %s WHERE fact_id = %s", [Jsonb(heard), fact["fact_id"]])
-            for key, new in changes.items():   # column names come from EDITABLE, never from the request text
-                ctx.conn.execute(f"UPDATE crm.fact SET {key} = %s WHERE fact_id = %s", [new, fact["fact_id"]])
+            repo.correct_fact(ctx.conn, fact["fact_id"], heard, changes)   # the keys were checked against EDITABLE
             repo.audit(ctx.conn, ctx.now, ctx.rm["rm_id"], "fact_corrected", {"fact_id": fact["fact_id"], "was": heard})
-        ctx.conn.execute("UPDATE crm.fact SET status = %s, decided_by = %s, decided_at = %s WHERE fact_id = %s",
-                         ["confirmed" if decision.get("accept") else "rejected", ctx.rm["rm_id"], ctx.now, fact["fact_id"]])
+        repo.decide_fact(ctx.conn, fact["fact_id"], bool(decision.get("accept")), ctx.rm["rm_id"], ctx.now)
     tasks = []
     for promise in promises:
         due, what = _day(promise.get("due_on")), str(promise.get("what", "")).strip()
         if not due or not what or promise.get("product") not in (None, *PRODUCTS):
             raise ToolError("bad_input", "A promise needs a description and a date.")
-        task_id = repo.new_id("t")
-        ctx.conn.execute("""INSERT INTO crm.task (task_id, customer_id, rm_id, product_id, kind, description, due_on, status,
-                              interaction_id, confirmed_at) VALUES (%s,%s,%s,%s,'promise',%s,%s,'open',%s,%s)""",
-                         [task_id, customer.id, ctx.rm["rm_id"], promise.get("product"), what[:300], due, interaction_id, ctx.now])
+        task_id = repo.add_promise(ctx.conn, customer.id, ctx.rm["rm_id"], promise.get("product"), what[:300], due,
+                                   interaction_id, ctx.now)
         tasks.append({"task_id": task_id, "what": what, "due_on": due.isoformat(), "product": promise.get("product")})
 
     after = _top(ctx)

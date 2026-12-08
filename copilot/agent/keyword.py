@@ -97,16 +97,22 @@ class KeywordBrain:
 
     # ---------------------------------------------------------------- the few things it knows
 
+    def _person(self, turn: Turn, done: dict, person: str | None) -> tuple[str | None, Step | None]:
+        """The customer meant, or the step needed to find out which."""
+        if not person:
+            return turn.memory.get("customer"), None
+        if "find_customer" not in done:
+            return None, self._call(turn, "find_customer", {"name": person})
+        matches = done["find_customer"]["result"]["data"]["matches"]
+        if len(matches) != 1:
+            return None, self._say("Which one: " + ", ".join(m["name"] for m in matches) + "?" if matches
+                                   else f"I can't find {person} in your portfolio.")
+        return matches[0]["customer_id"], None
+
     def _why(self, turn: Turn, done: dict, person: str | None, product: str) -> Step:
-        customer_id = None if person else turn.memory.get("customer")
-        if person:
-            if "find_customer" not in done:
-                return self._call(turn, "find_customer", {"name": person})
-            matches = done["find_customer"]["result"]["data"]["matches"]
-            if len(matches) != 1:
-                return self._say("Which one: " + ", ".join(m["name"] for m in matches) + "?" if matches
-                                 else f"I can't find {person} in your portfolio.")
-            customer_id = matches[0]["customer_id"]
+        customer_id, step = self._person(turn, done, person)
+        if step:
+            return step
         if "recommend_products" not in done:
             return self._call(turn, "recommend_products", {"customer_id": customer_id})
         advice = done["recommend_products"]["result"]["data"]
@@ -170,16 +176,9 @@ class KeywordBrain:
         return self._say(" ".join(parts))
 
     def _customer(self, turn: Turn, done: dict, person: str | None, wants_messages: bool) -> Step:
-        customer_id = None if person else turn.memory.get("customer")
-        if person:
-            if "find_customer" not in done:
-                return self._call(turn, "find_customer", {"name": person})
-            matches = done["find_customer"]["result"]["data"]["matches"]
-            if not matches:
-                return self._say(f"I can't find {person} in your portfolio.")
-            if len(matches) > 1:
-                return self._say("Which one: " + ", ".join(m["name"] for m in matches) + "?")
-            customer_id = matches[0]["customer_id"]
+        customer_id, step = self._person(turn, done, person)
+        if step:
+            return step
         if "recommend_products" not in done:
             return self._call(turn, "recommend_products", {"customer_id": customer_id})
         if "get_transaction_insights" not in done:

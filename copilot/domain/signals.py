@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from .calc import add_months, rupees
+from .calc import add_months, day, rupees
 from .models import Customer, Payment
 
 # Payments that can sit behind a plan worth borrowing for. Medical bills are left out on purpose.
@@ -23,10 +23,6 @@ class Signal:
     label: str             # what the RM reads
     detail: str            # the record behind it
     on: date | None = None
-
-
-def day(d: date) -> str:
-    return f"{d.day} {d:%B}"
 
 
 def monthly_income(c: Customer) -> float:
@@ -80,18 +76,22 @@ def vehicle_loan_finished(c, today, cfg):
 
 
 def salary_rise(c, today, cfg):
-    paid = [p for p in _recent(c, "salary", today, 200)]
+    paid = _recent(c, "salary", today, 200)
     if len(paid) < 4 or paid[-1].amount < paid[0].amount * (1 + cfg["rise"]):
         return None
     return ("Salary has gone up", f"{rupees(paid[0].amount)} to {rupees(paid[-1].amount)} a month in six months", paid[-1].posted_on)
 
 
-def car_dealer_payment(c, today, cfg):
-    paid = _recent(c, "car_dealer", today, cfg["days"])
-    if not paid:
+def _one_off(c, today, cfg, category: str, label: str):
+    """A single payment that says a purchase has started."""
+    if not (paid := _recent(c, category, today, cfg["days"])):
         return None
     last = paid[-1]
-    return ("Paid a car dealer", f"{rupees(-last.amount)} to {last.counterparty} on {day(last.posted_on)}", last.posted_on)
+    return (label, f"{rupees(-last.amount)} to {last.counterparty} on {day(last.posted_on)}", last.posted_on)
+
+
+def car_dealer_payment(c, today, cfg):
+    return _one_off(c, today, cfg, "car_dealer", "Paid a car dealer")
 
 
 def cab_spend(c, today, cfg):
@@ -104,11 +104,7 @@ def cab_spend(c, today, cfg):
 
 
 def property_payment(c, today, cfg):
-    paid = _recent(c, "property", today, cfg["days"])
-    if not paid:
-        return None
-    last = paid[-1]
-    return ("Property payment", f"{rupees(-last.amount)} to {last.counterparty} on {day(last.posted_on)}", last.posted_on)
+    return _one_off(c, today, cfg, "property", "Property payment")
 
 
 def rent_regular(c, today, cfg):

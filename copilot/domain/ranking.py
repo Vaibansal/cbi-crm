@@ -5,10 +5,11 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime
 
 from .likelihood import CATEGORY_WORDS, Score, purpose_payments, score
-from .signals import ended_emis, enough
+from .calc import day
+from .signals import ended_emis
 from .messaging import blocked_reason
 from .models import Customer
-from .rules import Assessment, assess, rm_notes
+from .rules import Assessment, assess, on_record, rm_notes
 
 
 @dataclass
@@ -45,9 +46,6 @@ def rank(customers: list[Customer], filters: Filters, rules: dict, now: datetime
         if not wrong_tier and not wrong_work:
             funnel["after_value_filter"] += 1
         result = assess(c, filters.product, rules, now, period_end)
-        # Only people with a reason on record for this product are worth explaining.
-        on_record = (any(f.product == filters.product for f in c.facts)
-                     or any(a["product"] == filters.product for a in c.open_applications) or enough(result.signals))
 
         reason = None
         if wrong_work:
@@ -61,7 +59,8 @@ def rank(customers: list[Customer], filters: Filters, rules: dict, now: datetime
         elif result.basis and result.basis.needed_on and result.basis.needed_on > period_end:
             reason = "needed_after_period"
         if reason:
-            if on_record:
+            # Only people with a reason on record for this product are worth explaining.
+            if on_record(c, filters.product, result.signals):
                 left_out.append((c, reason))
             continue
         funnel["suitable"] += 1
@@ -108,7 +107,7 @@ def worth_exploring(customers: list[Customer], rules: dict, now: datetime, perio
         payments = [p for p in payments if p.category != "medical"]
         ended = ended_emis(c.payments, today)
         if payments:
-            signal = f"Paid {payments[0].counterparty} ({CATEGORY_WORDS[payments[0].category]}) on {payments[0].posted_on.day} {payments[0].posted_on:%B}"
+            signal = f"Paid {payments[0].counterparty} ({CATEGORY_WORDS[payments[0].category]}) on {day(payments[0].posted_on)}"
             question, strength = DISCOVERY[payments[0].category], 2
         elif ended:
             signal, question, strength = f"{ended[0][0]} ended after {ended[0][1]:%B}", "Now that the repayment is done, are there other plans?", 1

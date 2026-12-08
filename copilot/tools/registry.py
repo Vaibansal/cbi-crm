@@ -64,14 +64,17 @@ class Tool:
     properties: dict
     required: list[str] = field(default_factory=list)
     function: object = None
+    title: str = ""                    # the step as the RM reads it
+    summary: object = None             # result data -> one line for the RM
 
 
 TOOLS: dict[str, Tool] = {}
 
 
-def tool(name: str, description: str, properties: dict | None = None, required: list[str] | None = None):
+def tool(name: str, description: str, properties: dict | None = None, required: list[str] | None = None,
+         title: str = "", summary=lambda data: "Done"):
     def register(function):
-        TOOLS[name] = Tool(name, description, properties or {}, required or [], function)
+        TOOLS[name] = Tool(name, description, properties or {}, required or [], function, title or name, summary)
         return function
     return register
 

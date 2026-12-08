@@ -16,6 +16,8 @@ from pathlib import Path
 
 from copilot import config, db, repo
 from copilot.agent import graph, keyword_extract
+from copilot.agent.brain import model_brain
+from copilot.domain.catalogue import PRODUCTS
 from copilot.domain import messaging, ranking, rules as suitability
 from copilot.tools import context, run_tool
 
@@ -42,7 +44,7 @@ def decisions(conn):
     for case in CASES["customers"]:
         ctx = context(conn, RM_OF[case["portfolio"]], now=BEFORE)
         customer = ctx.customer(case["id"])
-        for product in suitability.RECOMMENDABLE:
+        for product in PRODUCTS:
             got = suitability.assess(customer, product, ctx.rules, ctx.now, ctx.period_end)
             want = case["expected"].get(product)
             if want is None:
@@ -194,8 +196,7 @@ def main() -> int:
     db.use_scratch("copilot_eval")
     brain = None
     if ai:
-        from copilot.agent.claude import ClaudeBrain
-        brain = ClaudeBrain()
+        brain = model_brain()
 
     suites = []
     for check in (decisions, lists, access, grounding):
