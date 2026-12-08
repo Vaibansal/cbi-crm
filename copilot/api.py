@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from . import calls, config, db, observability, portfolio, repo
+from . import calls, config, db, login, observability, portfolio, repo
 from .agent.graph import ask
 from .domain import messaging, rules as suitability
 from .tools import context, run_tool
@@ -51,7 +51,7 @@ STATUS = {"not_found": 404, "access_denied": 403, "unknown_rm": 403}
 async def check_for_new_files(request, call_next):
     """The screens are plain files: have the browser ask each time, so an update is never half old."""
     response = await call_next(request)
-    if request.method == "POST" and request.url.path != "/api/ask":   # asking changes no record
+    if request.method == "POST" and request.url.path not in ("/api/ask", "/login"):   # neither changes a record
         CHANGES[0] += 1
         DASHBOARD.clear()
     response.headers.setdefault("Cache-Control", "no-cache")
@@ -361,4 +361,5 @@ def get_sample_calls():
             for x in cases["extraction"]]
 
 
+login.install(app)
 app.mount("/", StaticFiles(directory=config.ROOT / "web", html=True), name="web")

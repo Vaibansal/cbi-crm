@@ -1,0 +1,29 @@
+# Hosting on Render (New > Blueprint > this repository). The four values marked sync: false are
+# typed into Render when the service is created, so none of them is ever stored here.
+services:
+  - type: web
+    name: cbi-crm
+    runtime: python
+    plan: 0.5c-512mb   # 0.5 CPU, 512 MB
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    # The embedded database is rebuilt from the synthetic data whenever the service restarts.
+    startCommand: python -m copilot --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    domains:
+      - crm.bansalbuilds.com
+    envVars:
+      - key: COPILOT_AI
+        value: "on"
+      - key: COPILOT_MODEL
+        value: claude-opus-5
+      - key: COPILOT_CHECK_MODEL
+        value: claude-opus-5
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_BASE_URL
+        sync: false
+      - key: COPILOT_LOGIN_EMAIL
+        sync: false
+      - key: COPILOT_PASSWORD
+        sync: false

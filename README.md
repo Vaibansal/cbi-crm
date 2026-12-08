@@ -52,9 +52,16 @@ phrasings.
 | Command | What it does |
 |---|---|
 | `python -m copilot --reset` | Rebuilds the database, so a demo starts clean |
-| `python -m pytest -q` | 111 tests, no key needed |
+| `python -m pytest -q` | 116 tests, no key needed |
 | `python -m evals` | Evaluates the system without a model |
 | `python -m evals --ai` | The same with the model (needs a key) |
+
+### Hosting it
+
+[render.yaml](render.yaml) describes the service: in Render choose New, then Blueprint, and pick the repository.
+Render asks for the AI key, its address, and the sign-in email and password; none of them is stored in the code.
+A hosted copy will not start without a sign-in. Its database is rebuilt on every restart, so changes made in a
+demo do not last.
 
 ## The product
 
@@ -304,8 +311,8 @@ so an old recommendation can be traced to the rules that produced it.
 
 ## Limitations
 
-- **No sign-in.** The RM is picked on screen and sent in a header; the server listens on this machine only. The
-  System log shows all portfolios and would need its own role.
+- **One shared sign-in, not one per user.** It keeps strangers off a hosted copy. The RM is still picked on screen
+  and sent in a header, and the System log shows all portfolios; a bank would sign each person in and give them a role.
 - **Synthetic data.** 10 RMs and 5,000 customers; two RMs' portfolios have transactions. Core banking, credit
   bureau and WhatsApp are simulated.
 - **No learning yet.** Signals and points are set by hand and nothing is trained. Outcomes are recorded for later.
@@ -327,6 +334,7 @@ copilot/
   tools/            the tools and their registry
   domain/           signals, rules, likelihood, ranking, next best action, message checks
   api.py            HTTP API
+  login.py          sign-in for a hosted copy
   portfolio.py      dashboard, customer table and 360 data
   calls.py          call → proposed statements → RM confirmation → new ranking
   repo.py           database queries

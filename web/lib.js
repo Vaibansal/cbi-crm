@@ -27,6 +27,7 @@ export async function api(path, body) {
     headers: { 'X-RM-ID': store.rm, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (response.status === 401) location.assign('/login');
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'The request failed.');
   return data;
@@ -39,6 +40,7 @@ export async function ask(sessionId, question, onEvent) {
     headers: { 'X-RM-ID': store.rm, 'Content-Type': 'application/json' },
     body: JSON.stringify({ session_id: sessionId, question, use_ai: store.useAi }),
   });
+  if (response.status === 401) location.assign('/login');
   if (!response.ok) throw new Error('The request failed.');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
