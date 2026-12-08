@@ -83,3 +83,7 @@ class Customer:
     last_whatsapp_inbound: datetime | None = None
     last_contact: datetime | None = None
     payments: list[Payment] = field(default_factory=list)
+    balances: dict[str, list[float]] = field(default_factory=dict)  # month-end, oldest first, by product (SAV, CC)
+    holds: set[str] = field(default_factory=set)                    # products with an open account
+    not_interested: set[str] = field(default_factory=set)           # products they turned down when the RM asked
+    last_offer: date | None = None                                  # last marketing message the RM approved

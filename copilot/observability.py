@@ -52,7 +52,7 @@ def run(conn, run_id: str) -> dict | None:
                                                            'status', f.status) ORDER BY f.stated_at DESC), '[]')
                   FROM crm.recommendation_fact rf JOIN crm.fact f USING (fact_id) JOIN crm.interaction i USING (interaction_id)
                  WHERE rf.recommendation_id = r.recommendation_id) AS evidence,
-               d.status AS draft_status, d.route, d.model_version AS written_by, coalesce(d.edited_body, d.body) AS message,
+               d.status AS draft_status, d.model_version AS written_by, coalesce(d.edited_body, d.body) AS message,
                d.edited_body IS NOT NULL AS edited, d.check_results
         FROM crm.recommendation r JOIN bank.party p ON p.party_id = r.customer_id
         LEFT JOIN crm.message_draft d USING (recommendation_id)
@@ -62,7 +62,7 @@ def run(conn, run_id: str) -> dict | None:
     for row in shown:
         entry = people.setdefault(row["customer_id"], row)
         if row["draft_status"]:
-            entry.update({k: row[k] for k in ("draft_status", "route", "written_by", "message", "edited", "check_results")})
+            entry.update({k: row[k] for k in ("draft_status", "written_by", "message", "edited", "check_results")})
     return jsonable({**found, "customers": list(people.values())})
 
 

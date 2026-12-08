@@ -1,1 +1,1 @@
-"""RM Copilot: a conversational, agentic CRM assistant for bank relationship managers."""
+"""CRM: a conversational, agentic CRM assistant for bank relationship managers."""

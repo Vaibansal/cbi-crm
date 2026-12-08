@@ -24,10 +24,13 @@ class Context:
     now: datetime
     rule_version: str
     rules: dict
-    templates: list[dict]
     question: str = ""
     writer: object | None = None      # language model that writes free-form text, or None
     model: str | None = None
+    loaded: list | None = None        # the whole book, held when one request reads it several times
+
+    def book(self) -> list:
+        return self.loaded if self.loaded is not None else repo.customers(self.conn, self.portfolios, self.now)
 
     @property
     def portfolios(self) -> list[str]:
@@ -51,8 +54,7 @@ def context(conn, rm_id: str, now: datetime | None = None, **extra) -> Context:
     if not rm:
         raise ToolError("unknown_rm", "Unknown relationship manager.")
     version, rules = repo.rule_set(conn)
-    return Context(conn=conn, rm=rm, now=now or config.now(), rule_version=version, rules=rules,
-                   templates=repo.templates(conn), **extra)
+    return Context(conn=conn, rm=rm, now=now or config.now(), rule_version=version, rules=rules, **extra)
 
 
 @dataclass

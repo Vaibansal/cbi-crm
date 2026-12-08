@@ -1,9 +1,8 @@
 // One customer, all that the bank knows and may use: money, products, activity, conversations, links.
 import { h, api, load, forget, store, money, shortDate, longDate, monthName, words, sentence, badge, avatar, WORK, PRODUCT, TIER } from './lib.js';
 import { icon } from './icons.js';
-import { productCard } from './artifacts.js';
+import { productCard, products, actionCard } from './artifacts.js';
 import { messageBox } from './message.js';
-import { nextStep } from './nextstep.js';
 import { line, bars, COLOURS } from './charts.js';
 import { table } from './dashboard.js';
 import { callCapture, resetCall } from './callcapture.js';
@@ -66,15 +65,14 @@ function overview(d, redraw, id) {
   };
 
   const changed = () => { forget(`customer:${id}`); redraw(); };
-  // The one thing to do first: a promise that is due, else the loan, else whatever else is held back.
-  const first = advice.products.find((p) => p.product === 'PL' && p.next_best) ?? advice.products.find((p) => p.next_best);
+  const [first, ...later] = advice.next_actions;
 
   return h('div', { class: 'grid halves' },
     h('div', { class: 'stack' },
-      first && card(`Next best action · ${first.name}`, h('p', { class: 'muted' }, first.held_back ?? first.reason), nextStep(id, first.next_best, redraw, changed)),
-      advice.promises_due.map((p) => h('div', { class: 'private' }, h('b', {}, 'Your promise. '), `${p.what}, due ${shortDate(p.due_on)}.`)),
+      card('Next best action', first ? actionCard(id, first, redraw, changed) : h('p', { class: 'muted' }, 'Nothing needs doing now.'),
+        later.length > 0 && h('details', {}, h('summary', {}, `Then (${later.length})`), later.map((a) => h('div', { class: 'item' }, actionCard(id, a, redraw, changed))))),
       advice.rm_notes.map((n) => h('div', { class: 'private' }, h('b', {}, 'For you only. '), n.text)),
-      card('What to discuss', advice.products.map((p) => productCard(p === first ? { ...p, next_best: null } : p, action(p), { customerId: id, redraw, onChanged: changed })))),
+      card('Products', products(advice.products, (p) => productCard(first?.product === p.product ? { ...p, next_best: null } : p, action(p), { customerId: id, redraw, onChanged: changed })))),
     h('div', { class: 'stack' },
       card('Deposits and investments, month by month', line(d.balances.map((b) => ({ label: monthName(b.month), value: b.held })), money)),
       card('Accounts and products', table(['Product', 'Since', 'Balance'], d.holdings.map((a) => ({

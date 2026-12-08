@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from functools import lru_cache
 
@@ -22,10 +23,27 @@ SCHEMAS = ("bank", "config", "crm")
 def url() -> str:
     if os.getenv("DATABASE_URL"):
         return os.environ["DATABASE_URL"]
-    import pgserver  # imported late so an external database needs no embedded binaries
+    return _embedded().get_uri()
 
-    server = pgserver.get_server(config.ROOT / ".pgdata", cleanup_mode="stop")
-    return server.get_uri()
+
+def _embedded():
+    import pgserver  # imported late so an external database needs no embedded binaries
+    from pgserver.postgres_server import PostgresServer
+    from pgserver.utils import PostmasterInfo
+
+    data = (config.ROOT / ".pgdata").resolve()
+    try:
+        return pgserver.get_server(data, cleanup_mode="stop")
+    except (subprocess.TimeoutExpired, AssertionError):
+        # After an unclean stop Postgres repairs itself first, which takes longer than pgserver's ten seconds.
+        print("The database is recovering from an unclean stop. Waiting for it...", flush=True)
+        for _ in range(300):
+            info = PostmasterInfo.read_from_pgdata(data)
+            if info and info.is_running() and info.status == "ready":
+                break
+            time.sleep(1)
+        PostgresServer._instances.pop(data, None)  # the failed attempt left a half-made handle
+        return pgserver.get_server(data, cleanup_mode="stop")
 
 
 class _LocalTime(TimestamptzLoader):
@@ -47,7 +65,7 @@ def is_loaded() -> bool:
     with connect() as conn:
         # The newest column stands for the whole schema, so an older database is rebuilt.
         return conn.execute("""SELECT count(*) > 0 AS ok FROM information_schema.columns
-                               WHERE table_schema = 'crm' AND table_name = 'value_tier' AND column_name = 'relationship_value'""").fetchone()["ok"]
+                               WHERE table_schema = 'crm' AND table_name = 'message_draft' AND column_name = 'based_on'""").fetchone()["ok"]
 
 
 def use_scratch(name: str) -> None:

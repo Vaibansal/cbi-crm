@@ -4,6 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from copilot import db
 from copilot.api import app
 
 client = TestClient(app)
@@ -32,16 +33,18 @@ def test_stream_ends_with_an_answer_and_its_cost():
 def test_an_edit_with_a_claim_is_blocked_and_cannot_be_approved(drafts):
     free = drafts["C02"]["draft_id"]
     bad = client.post(f"/api/drafts/{free}", headers=NEHA,
-                      json={"action": "edit", "body": "Hi Priya, Neha from Demo Bank. You are pre-approved! Call?"}).json()
+                      json={"action": "edit", "body": "Hi Priya, Neha from CBI Bank. You are pre-approved! Call?"}).json()
     assert bad["status"] == "blocked"
     assert client.post(f"/api/drafts/{free}", headers=NEHA, json={"action": "simulate_send"}).status_code == 400
 
 
-def test_template_wording_is_fixed_and_approval_is_simulated(drafts):
-    template = drafts["C03"]["draft_id"]
-    assert client.post(f"/api/drafts/{template}", headers=NEHA,
-                       json={"action": "edit", "slots": {"body": "Buy now"}}).status_code == 400
-    assert client.post(f"/api/drafts/{template}", headers=NEHA, json={"action": "simulate_send"}).json()["status"] == "simulated_sent"
+def test_approval_is_simulated(drafts):
+    chosen = drafts["C06"]["draft_id"]
+    assert client.post(f"/api/drafts/{chosen}", headers=NEHA, json={"action": "simulate_send"}).json()["status"] == "simulated_sent"
+    # A real send starts the two-week gap before another offer. Undo it, so later tests see the book as it was.
+    with db.connect() as conn:
+        conn.execute("DELETE FROM crm.rm_action WHERE action = 'simulated_send'")
+        conn.commit()
 
 
 def test_another_rm_cannot_see_the_draft_or_customer(drafts):

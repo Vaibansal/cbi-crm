@@ -1,12 +1,12 @@
 // The filter bar shared by the dashboard and the customer list.
 import { h, WORK, PRODUCT, TIER, sentence } from './lib.js';
 
-export const noFilters = () => ({ tier: '', work: '', segment: '', status: '', band: '', whatsapp: false, text: '' });
+export const noFilters = () => ({ tier: '', work: '', segment: '', status: '', band: '', intent: '', whatsapp: false, text: '' });
 
 export function apply(rows, f, product) {
   const text = f.text.trim().toLowerCase();
   return rows.filter((c) => (!f.tier || c.tier === f.tier) && (!f.work || c.work_type === f.work) && (!f.segment || c.segment === f.segment)
-    && (!f.status || c.products[product].status === f.status) && (!f.band || c.products[product].band === f.band)
+    && (!f.status || c.products[product].status === f.status) && (!f.band || c.products[product].band === f.band) && (!f.intent || c.products[product].intent === f.intent)
     && (!f.whatsapp || c.whatsapp) && (!text || c.name.toLowerCase().includes(text)));
 }
 

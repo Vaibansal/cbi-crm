@@ -1,4 +1,4 @@
--- Demo Bank CRM: Postgres schema, version 1.
+-- CBI Bank CRM: Postgres schema, version 1.
 -- Three areas:
 --   bank   = simulated core-banking feeds (read-only for the CRM)
 --   config = settings that differ from bank to bank
@@ -15,7 +15,7 @@ CREATE TABLE config.product (
   product_id        text PRIMARY KEY,            -- PL, TD, SAV, CC, MF, ...
   name              text NOT NULL,
   kind              text NOT NULL CHECK (kind IN ('deposit','investment','loan','card')),
-  recommendable     boolean NOT NULL DEFAULT false, -- true only for PL and TD in the demo
+  recommendable     boolean NOT NULL DEFAULT false, -- the assistant can rank it
   available         boolean NOT NULL DEFAULT true,
   duplicate_allowed boolean NOT NULL DEFAULT true
 );
@@ -35,18 +35,6 @@ CREATE TABLE config.product_rate (
   effective_from  date NOT NULL,
   PRIMARY KEY (product_id, min_days, effective_from),
   CHECK (min_days <= max_days)
-);
-
-CREATE TABLE config.message_template (
-  template_id text NOT NULL,
-  language    text NOT NULL CHECK (language IN ('en','hinglish')),
-  category    text NOT NULL CHECK (category IN ('marketing','utility')),
-  reason      text NOT NULL,
-  product_id  text NOT NULL REFERENCES config.product,
-  body        text NOT NULL CHECK (length(body) <= 1024),
-  slots       text[] NOT NULL,
-  status      text NOT NULL CHECK (status IN ('simulated_approved','draft','retired')),
-  PRIMARY KEY (template_id, language)
 );
 
 -- ---------------------------------------------------------------- bank
@@ -301,18 +289,14 @@ CREATE TABLE crm.recommendation_fact (
 CREATE TABLE crm.message_draft (
   draft_id          text PRIMARY KEY,
   recommendation_id text NOT NULL REFERENCES crm.recommendation,
-  route             text NOT NULL CHECK (route IN ('free_form','template')),
-  template_id       text,
   language          text NOT NULL CHECK (language IN ('en','hinglish')),
-  slot_values       jsonb,
+  based_on          jsonb NOT NULL,
   body              text NOT NULL,
   edited_body       text,
   check_results     jsonb NOT NULL,
   status            text NOT NULL CHECK (status IN ('draft','blocked','approved','simulated_sent','discarded')),
   model_version     text,
-  created_at        timestamptz NOT NULL,
-  FOREIGN KEY (template_id, language) REFERENCES config.message_template (template_id, language),
-  CHECK ((route = 'template') = (template_id IS NOT NULL))
+  created_at        timestamptz NOT NULL
 );
 
 CREATE TABLE crm.rm_action (
@@ -322,6 +306,15 @@ CREATE TABLE crm.rm_action (
   action            text NOT NULL CHECK (action IN ('accepted','overridden','dismissed','simulated_send')),
   reason            text,
   acted_at          timestamptz NOT NULL
+);
+
+-- What happened after a suggestion. This is the record a trained model would later learn from.
+CREATE TABLE crm.outcome (
+  outcome_id        text PRIMARY KEY,
+  recommendation_id text NOT NULL REFERENCES crm.recommendation,
+  rm_id             text NOT NULL REFERENCES bank.rm,
+  outcome           text NOT NULL CHECK (outcome IN ('spoke','interested','not_interested','bought')),
+  recorded_at       timestamptz NOT NULL
 );
 
 CREATE TABLE crm.audit_event (
@@ -363,4 +356,12 @@ CREATE INDEX ON bank.txn (account_id, posted_on);
 CREATE INDEX ON bank.application (customer_id);
 CREATE INDEX ON bank.relationship (from_party_id);
 CREATE INDEX ON bank.relationship (to_party_id);
+CREATE INDEX ON crm.task (customer_id);
+
+-- Every screen reads by customer or account; without these each read scans the whole table.
+CREATE INDEX ON bank.party_portfolio (portfolio_code);
+CREATE INDEX ON bank.account_holder (party_id);
+CREATE INDEX ON bank.txn (account_id, posted_on);
+CREATE INDEX ON crm.interaction (customer_id, occurred_at);
+CREATE INDEX ON crm.fact (customer_id);
 CREATE INDEX ON crm.task (customer_id);

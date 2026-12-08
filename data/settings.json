@@ -1,21 +1,28 @@
 {
-  "bank_name": "Demo Bank",
+  "bank_name": "CBI Bank",
   "time_zone": "Asia/Kolkata",
-  "rule_version": "demo-1",
+  "rule_version": "demo-2",
   "products": [
     {"product_id": "PL", "name": "Personal Loan", "kind": "loan", "recommendable": true, "available": true, "duplicate_allowed": true},
     {"product_id": "TD", "name": "Term Deposit", "kind": "deposit", "recommendable": true, "available": true, "duplicate_allowed": true},
     {"product_id": "OD", "name": "Overdraft against Deposit", "kind": "loan", "recommendable": true, "available": true, "duplicate_allowed": true},
+    {"product_id": "AL", "name": "Auto Loan", "kind": "loan", "recommendable": true, "available": true, "duplicate_allowed": false},
     {"product_id": "SAV", "name": "Savings Account", "kind": "deposit", "recommendable": false, "available": true, "duplicate_allowed": true},
     {"product_id": "CUR", "name": "Business Current Account", "kind": "deposit", "recommendable": false, "available": true, "duplicate_allowed": true},
     {"product_id": "MF", "name": "Mutual Fund Holdings", "kind": "investment", "recommendable": false, "available": true, "duplicate_allowed": true},
-    {"product_id": "HL", "name": "Home Loan", "kind": "loan", "recommendable": false, "available": true, "duplicate_allowed": true},
-    {"product_id": "CC", "name": "Credit Card", "kind": "card", "recommendable": false, "available": true, "duplicate_allowed": true}
+    {"product_id": "HL", "name": "Home Loan", "kind": "loan", "recommendable": true, "available": true, "duplicate_allowed": false},
+    {"product_id": "CC", "name": "Credit Card", "kind": "card", "recommendable": true, "available": true, "duplicate_allowed": false}
   ],
   "rules": {
-    "value_tier": {"months": 3, "tier_1_top_pct": 10, "tier_2_next_pct": 20},
-    "evidence": {"interest_days": 30, "need_days": 90},
-    "reply_window_hours": 24,
+    "value_tier": {
+      "months": 3,
+      "tier_1_top_pct": 10,
+      "tier_2_next_pct": 20
+    },
+    "evidence": {
+      "interest_days": 30,
+      "need_days": 90
+    },
     "PL": {
       "min_amount": 50000,
       "max_amount": 5000000,
@@ -26,26 +33,89 @@
       "score_fresh_days": 30,
       "max_debt_share": 0.5,
       "illustration_rate_pct": 12.0,
-      "salaried": {"min_age": 21, "max_age_at_end": 60, "min_net_monthly": 30000, "income_fresh_months": 6},
-      "owner": {"min_age": 25, "max_age_at_end": 65, "min_annual_income": 480000, "required_tax_years": ["2024-25", "2025-26"], "min_years_professional": 4, "min_years_business": 5},
-      "triggers": []
+      "salaried": {
+        "min_age": 21,
+        "max_age_at_end": 60,
+        "min_net_monthly": 30000,
+        "income_fresh_months": 6
+      },
+      "owner": {
+        "min_age": 25,
+        "max_age_at_end": 65,
+        "min_annual_income": 480000,
+        "required_tax_years": [
+          "2024-25",
+          "2025-26"
+        ],
+        "min_years_professional": 4,
+        "min_years_business": 5
+      },
+      "signals": [
+        {
+          "code": "spend_for_plans",
+          "strength": "strong",
+          "days": 90,
+          "min": 50000
+        },
+        {
+          "code": "card_balance_high",
+          "strength": "strong",
+          "share": 0.4
+        },
+        {
+          "code": "loan_finished",
+          "strength": "supporting",
+          "after": 45,
+          "within": 120
+        },
+        {
+          "code": "salary_rise",
+          "strength": "supporting",
+          "rise": 0.1
+        }
+      ]
     },
     "TD": {
       "min_amount": 10000,
       "min_term_days": 7,
       "max_term_days": 3650,
       "min_age": 18,
-      "triggers": [{"code": "deposit_matured_to_savings", "valid_days": 30}]
+      "signals": [
+        {
+          "code": "deposit_matured_to_savings",
+          "strength": "strong",
+          "days": 30
+        },
+        {
+          "code": "large_credit",
+          "strength": "strong",
+          "days": 30,
+          "times_income": 3
+        },
+        {
+          "code": "idle_savings",
+          "strength": "supporting",
+          "months_of_income": 12
+        },
+        {
+          "code": "savings_rising",
+          "strength": "supporting"
+        }
+      ]
     },
     "OD": {
       "min_age": 18,
       "min_limit": 25000,
       "max_share_of_deposit": 0.9,
       "rate_over_deposit_pct": 2.0,
-      "triggers": []
+      "signals_from": "PL"
     },
     "likelihood": {
-      "band_points": {"high": 60, "medium": 35, "low": 15},
+      "band_points": {
+        "high": 60,
+        "medium": 35,
+        "low": 15
+      },
       "promise_due_now": 25,
       "promise_due_later": 22,
       "recency_points": 10,
@@ -54,26 +124,146 @@
       "emi_ended": 2,
       "payment_cap": 6,
       "payment_days": 90,
-      "purpose_categories": {"home_repairs": ["home_improvement"], "wedding": ["wedding_services", "jewellery"], "course_fees": ["education"], "moving": ["moving_services"], "medical": ["medical"], "travel": ["travel"]}
-    }
+      "purpose_categories": {
+        "home_repairs": [
+          "home_improvement"
+        ],
+        "wedding": [
+          "wedding_services",
+          "jewellery"
+        ],
+        "course_fees": [
+          "education"
+        ],
+        "moving": [
+          "moving_services"
+        ],
+        "medical": [
+          "medical"
+        ],
+        "travel": [
+          "travel"
+        ]
+      },
+      "strong_points": 30,
+      "supporting_points": 12,
+      "likely_cap": 60,
+      "likely_medium": 35
+    },
+    "AL": {
+      "min_age": 21,
+      "max_age_at_end": 65,
+      "min_score": 700,
+      "late_days_fail": 30,
+      "score_fresh_days": 30,
+      "min_net_monthly": 30000,
+      "min_annual_income": 400000,
+      "income_fresh_months": 6,
+      "max_debt_share": 0.5,
+      "min_amount": 100000,
+      "max_amount": 5000000,
+      "min_term_months": 12,
+      "max_term_months": 84,
+      "illustration_rate_pct": 9.5,
+      "signals": [
+        {
+          "code": "car_dealer_payment",
+          "strength": "strong",
+          "days": 90
+        },
+        {
+          "code": "vehicle_loan_finished",
+          "strength": "strong",
+          "after": 45,
+          "within": 180
+        },
+        {
+          "code": "cab_spend",
+          "strength": "supporting",
+          "monthly": 6000
+        },
+        {
+          "code": "salary_rise",
+          "strength": "supporting",
+          "rise": 0.1
+        }
+      ]
+    },
+    "HL": {
+      "min_age": 23,
+      "max_age_at_end": 65,
+      "min_score": 730,
+      "late_days_fail": 30,
+      "score_fresh_days": 30,
+      "min_net_monthly": 50000,
+      "min_annual_income": 600000,
+      "income_fresh_months": 6,
+      "max_debt_share": 0.5,
+      "min_amount": 1000000,
+      "max_amount": 50000000,
+      "min_term_months": 60,
+      "max_term_months": 240,
+      "illustration_rate_pct": 8.5,
+      "signals": [
+        {
+          "code": "property_payment",
+          "strength": "strong",
+          "days": 180
+        },
+        {
+          "code": "rent_regular",
+          "strength": "supporting",
+          "months": 6
+        },
+        {
+          "code": "salary_rise",
+          "strength": "supporting",
+          "rise": 0.1
+        },
+        {
+          "code": "savings_built",
+          "strength": "supporting",
+          "months_of_income": 6
+        }
+      ]
+    },
+    "CC": {
+      "min_age": 21,
+      "max_age_at_end": 65,
+      "min_score": 740,
+      "late_days_fail": 30,
+      "score_fresh_days": 30,
+      "min_net_monthly": 30000,
+      "min_annual_income": 400000,
+      "income_fresh_months": 6,
+      "signals": [
+        {
+          "code": "other_bank_card",
+          "strength": "strong",
+          "months": 3
+        },
+        {
+          "code": "travel_spend",
+          "strength": "supporting",
+          "days": 90,
+          "min": 20000
+        },
+        {
+          "code": "salary_with_us",
+          "strength": "supporting"
+        }
+      ]
+    },
+    "offer_gap_days": 14,
+    "not_interested_days": 90
   },
   "rates": [
     {"product_id": "PL", "min_days": 365, "max_days": 2557, "annual_rate_pct": 12.0, "effective_from": "2026-10-01"},
     {"product_id": "TD", "min_days": 7, "max_days": 179, "annual_rate_pct": 4.75, "effective_from": "2026-10-01"},
     {"product_id": "TD", "min_days": 180, "max_days": 364, "annual_rate_pct": 5.75, "effective_from": "2026-10-01"},
     {"product_id": "TD", "min_days": 365, "max_days": 1094, "annual_rate_pct": 6.5, "effective_from": "2026-10-01"},
-    {"product_id": "TD", "min_days": 1095, "max_days": 3650, "annual_rate_pct": 6.25, "effective_from": "2026-10-01"}
-  ],
-  "templates": [
-    {"template_id": "pl_home_repairs", "language": "en", "category": "marketing", "reason": "home_repairs", "product_id": "PL", "slots": ["name", "rm_name"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. How are the plans for the house coming along? I can send you what the monthly EMI on a personal loan would look like. Shall I?"},
-    {"template_id": "pl_home_repairs", "language": "hinglish", "category": "marketing", "reason": "home_repairs", "product_id": "PL", "slots": ["name", "rm_name"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. Ghar ke repair ka plan kaisa chal raha hai? Aap kaho toh personal loan ki monthly EMI ka idea bhej sakte hain. Bhej doon?"},
-    {"template_id": "pl_wedding", "language": "en", "category": "marketing", "reason": "wedding", "product_id": "PL", "slots": ["name", "rm_name"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. You'd asked about a loan for the wedding. Shall I send across a couple of repayment options, or is a quick call easier?"},
-    {"template_id": "pl_wedding", "language": "hinglish", "category": "marketing", "reason": "wedding", "product_id": "PL", "slots": ["name", "rm_name"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. Aapne shaadi ke kharche ke liye loan ki EMI poochi thi. Kuch options bhej doon, ya ek chhoti call kar lein?"},
-    {"template_id": "pl_course_fees", "language": "en", "category": "marketing", "reason": "course_fees", "product_id": "PL", "slots": ["name", "rm_name", "needed_by"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. All the best for the course! You'd mentioned the fees are due on {{needed_by}}. Shall we look at spreading them over a few months?"},
-    {"template_id": "pl_course_fees", "language": "hinglish", "category": "marketing", "reason": "course_fees", "product_id": "PL", "slots": ["name", "rm_name", "needed_by"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. Course ke liye all the best! Aapne bataya tha fees {{needed_by}} tak deni hai. Kya EMI mein baantne ke options dekh lein?"},
-    {"template_id": "pl_moving", "language": "en", "category": "marketing", "reason": "moving", "product_id": "PL", "slots": ["name", "rm_name"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. Hope the packing is going okay! You'd asked about a loan for the move. Shall I send you the monthly EMI options?"},
-    {"template_id": "pl_moving", "language": "hinglish", "category": "marketing", "reason": "moving", "product_id": "PL", "slots": ["name", "rm_name"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. Packing kaisi chal rahi hai? Aapne shifting ke liye loan ka poocha tha. EMI ke options bhej doon?"},
-    {"template_id": "pl_requested_comparison", "language": "en", "category": "utility", "reason": "requested_comparison", "product_id": "PL", "slots": ["name", "rm_name", "due_day"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. As promised, you'll have the EMI details from me {{due_day}}. What time works for you to go through them?"},
-    {"template_id": "pl_requested_comparison", "language": "hinglish", "category": "utility", "reason": "requested_comparison", "product_id": "PL", "slots": ["name", "rm_name", "due_day"], "body": "Hi {{name}}, {{rm_name}} here from Demo Bank. Jaisa bola tha, EMI ki details {{due_day}} bhej rahe hain. Kis time baat karna theek rahega?"}
+    {"product_id": "TD", "min_days": 1095, "max_days": 3650, "annual_rate_pct": 6.25, "effective_from": "2026-10-01"},
+    {"product_id": "AL", "min_days": 365, "max_days": 2557, "annual_rate_pct": 9.5, "effective_from": "2026-10-01"},
+    {"product_id": "HL", "min_days": 1825, "max_days": 7305, "annual_rate_pct": 8.5, "effective_from": "2026-10-01"}
   ]
 }

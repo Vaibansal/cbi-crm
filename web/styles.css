@@ -265,3 +265,15 @@ svg .big-number { font-size: 30px; font-weight: 600; fill: var(--ink); }
 /* Redraws while a conversation streams must not replay the entrances. */
 .page-ask .artifact { animation: none; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+/* Asked: the customer said so. Likely: their records suggest it. */
+.badge.intent-asked { background: var(--forest); color: #fff; }
+.badge.intent-likely { background: none; border: 1px dashed var(--sage); color: var(--forest-deep); }
+.ask-this { margin: 0; background: var(--mint); border-radius: 12px; padding: 9px 12px; }
+.by-product { display: grid; grid-template-columns: minmax(0, 1fr) 34px 118px; gap: 8px; align-items: baseline; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; padding: 9px 6px; text-align: left; }
+.by-product:first-child { border-top: 0; }
+.by-product.on { background: var(--mint); border-radius: 10px; }
+.by-product b { text-align: right; }
+.lead-head .score { display: flex; gap: 6px; }
+.grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.column { display: grid; gap: 14px; align-content: start; min-width: 0; }

@@ -7,10 +7,11 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from .calc import add_months, age_on, emi, rupees
+from .catalogue import NOUN, a
 from .models import Customer
 from .rules import Assessment, eligible_deposits
 
-NAMES = {"PL": "personal loan", "TD": "term deposit", "OD": "overdraft"}
+NAMES = NOUN
 
 
 def day(d: date) -> str:
@@ -36,15 +37,17 @@ def explain(c: Customer, code: str, result: Assessment, rules: dict, now: dateti
     facts, buttons, say = [], [], None
     if basis:
         facts.append(f"On {day(basis.stated_at.date())} they said: “{basis.quote}”")
+    elif result.signals:
+        facts += [f"{s.label}: {s.detail}." for s in result.signals]
     check = next((k.detail for k in result.checks if k.name == code), None)
-    hello = f"Hi {name}, {rm} here from Demo Bank."
+    hello = f"Hi {name}, {rm} here from CBI Bank."
 
     if code == "open_application":
         app = next(a for a in c.open_applications if a["product"] == product)
         step = (app["next_action"] or "follow up").lower()
         facts.insert(0, f"A {NAMES[product]} application was opened on {day(app['opened_on'])}. It is with {app['case_owner']}.")
         facts.insert(1, f"Waiting on: {step}.")
-        next_step = f"Don't offer a new loan. Help finish the one in progress: {step}."
+        next_step = f"Don't offer another one. Help finish the application in progress: {step}."
         buttons.append(_remind("Remind me today", f"{app['next_action'] or 'Follow up'}: {NAMES[product]} application", today))
     elif code == "no_whatsapp_permission":
         when = c.permission_dates.get("marketing")
@@ -59,8 +62,8 @@ def explain(c: Customer, code: str, result: Assessment, rules: dict, now: dateti
         facts.insert(0, "Their salary is not credited to an account with us.")
         facts.insert(1, f"The latest salary proof we hold is dated {on}; the rules need one from the last six months." if on
                      else "We hold no salary proof.")
-        next_step = "Ask for the last three salary slips. Once they are on file the loan can be considered."
-        say = f"{hello} To work out your loan options I need your latest three salary slips. Could you share them this week?"
+        next_step = f"Ask for the last three salary slips. Once they are on file the {NAMES[product]} can be considered."
+        say = f"{hello} To work out your options I need your latest three salary slips. Could you share them this week?"
         buttons += [_remind("Remind me in two days", "Collect the last three salary slips", today + timedelta(days=2)),
                     {"kind": "salary_proof", "label": "I have received the slips"}]
     elif code == "income_year_missing":
@@ -128,9 +131,14 @@ def explain(c: Customer, code: str, result: Assessment, rules: dict, now: dateti
         next_step = "Include everyone (“show all customers, not just high value”), or handle this one separately."
     elif code == "below_top_n":
         next_step = "Qualifies, just below the cut. Ask for a longer list to include them."
-    elif code == "no_approved_template":
-        next_step = "There is no approved WhatsApp wording for this reason. Call instead."
-        buttons.append(_remind("Plan a call today", f"Call about the {NAMES[product]}", today))
+    elif code == "already_holds":
+        next_step = f"They already have {a(product)} with us. Nothing to offer."
+    elif code == "not_interested":
+        facts = ["You recorded that they are not interested."]
+        next_step = "Leave it for now. It will not be suggested for 90 days."
+    elif code == "messaged_recently":
+        facts.insert(0, f"An offer was approved for them on {day(c.last_offer)}.")
+        next_step = "Wait before messaging again. A call about something they raise is fine."
     elif code == "kyc_expired":
         facts.insert(0, f"KYC expired on {day(c.kyc_valid_until)}." if c.kyc_valid_until else "No KYC on file.")
         next_step = "Renew KYC before anything else."
@@ -138,5 +146,5 @@ def explain(c: Customer, code: str, result: Assessment, rules: dict, now: dateti
     else:   # score_low, late_payment, income_low, age_limit, debt_high, history_short, not_resident, no_eligible_deposit
         if check:
             facts.insert(0, check + ".")
-        next_step = f"Don't offer {'an' if product == 'OD' else 'a'} {NAMES[product]}: it does not meet the bank's rules."
+        next_step = f"Don't offer {a(product)}: it does not meet the bank's rules."
     return {"facts": facts, "next": next_step, "buttons": buttons, "say": say}

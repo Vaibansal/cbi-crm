@@ -38,18 +38,23 @@ def add(c, r, put):
     debt = c["credit"]["monthly_debt"]
     card = next((x for x in c.get("loans", []) if x["product"] == "CC"), None)
     loans = [x for x in c.get("loans", []) if x["product"] != "CC"]
-    emis = [(x["emi"], "Home loan EMI" if x["product"] == "HL" else "Personal loan EMI") for x in loans]
+    labels = {"HL": "Home loan EMI", "PL": "Personal loan EMI", "AL": "Auto loan EMI"}
+    emis = [(x["emi"], labels[x["product"]]) for x in loans]
+    habits = c.get("habits", set())
     if not c.get("loans") and debt:
         emis = [(debt, "Loan EMI")]
-    rent = round(income * r.uniform(.12, .22), -2) if r.random() < .3 else 0
-    # A vehicle loan that finished recently, which frees up monthly capacity
-    finished = (r.choice([8, 9, 10]), round(income * r.uniform(.05, .12), -2)) if r.random() < .06 else None
+    own_home = any(x["product"] == "HL" for x in loans)
+    rent = round(income * r.uniform(.12, .22), -2) if "rent" in habits and not own_home else 0
+    # A vehicle loan that finished recently: its last repayment, and the monthly room it frees
+    finished = (r.choice([7, 8, 9, 10]), round(income * r.uniform(.05, .12), -2)) if "vehicle_finished" in habits else None
+    raised_from = (r.choice([7, 8, 9]), 1 + r.uniform(.11, .25)) if "raise" in habits and salaried else None
 
     for year, month in MONTHS:
         if salaried and c.get("salary_elsewhere"):
             txn(day(year, month, 3), round(income * .45, -3), "transfer_in", "Own account at another bank")
         elif salaried:
-            txn(day(year, month, 1), income, "salary", "Salary credit")
+            before = raised_from and (year, month) < (2026, raised_from[0])
+            txn(day(year, month, 1), income / raised_from[1] if before else income, "salary", "Salary credit")
         else:
             label = "professional_fees" if c["work_type"] == "professional" else "business_income"
             txn(day(year, month, r.randint(2, 8)), income * r.uniform(.8, 1.2), label, "Fees received" if label == "professional_fees" else "Transfer from own business")
@@ -65,6 +70,23 @@ def add(c, r, put):
         for _ in range(2):
             txn(day(year, month, r.randint(1, 28)), -income * r.uniform(.02, .07), "household", r.choice(["UPI groceries", "UPI dining", "UPI fuel", "UPI shopping"]))
 
+    recent = lambda low, high: date(2026, 12, 8).fromordinal(date(2026, 12, 8).toordinal() - r.randint(low, high))
+    if "dealer" in habits:
+        txn(recent(5, 75), -r.randrange(25000, 200000, 5000), "car_dealer", r.choice(["Orbit Motors", "Speedline Cars"]))
+    if "cab" in habits:
+        for month in (9, 10, 11):
+            for d in (6, 21):
+                txn(date(2026, month, d), -r.randrange(3200, 7000, 100), "cab", "App cab rides")
+    if "property" in habits and not own_home:
+        txn(recent(10, 150), -r.randrange(100000, 600000, 25000), "property", r.choice(["Greenfield Builders", "Sub-registrar office fee"]))
+    if "other_card" in habits and not card:
+        for year, month in MONTHS:
+            txn(day(year, month, 15), -income * r.uniform(.08, .25), "other_card_bill", "Card payment to another bank")
+    if "large_credit" in habits:
+        txn(recent(3, 25), income * r.uniform(3.5, 8), "large_credit", "Large transfer received")
+    if "travel" in habits:
+        txn(recent(8, 80), -r.randrange(25000, 110000, 500), "travel", "Skyway Holidays")
+
     def purpose_payment(category, when):
         payees, low, high = PURPOSE_PAYMENTS[category]
         txn(when, -r.randrange(low, high, 500), category, r.choice(payees))
@@ -74,7 +96,7 @@ def add(c, r, put):
             for when in (date(2026, 11, r.randint(3, 12)), date(2026, 11, r.randint(18, 28))):
                 purpose_payment(category, when)
     else:
-        if r.random() < .22:
+        if r.random() < .50:
             category = r.choice(list(PURPOSE_PAYMENTS))
             purpose_payment(category, date(2026, r.choice([9, 10, 11]), r.randint(1, 28)))
         if r.random() < .25:

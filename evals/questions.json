@@ -19,5 +19,11 @@
  {"id": "Q-other-rm", "turns": ["Show me Arjun Rao's customers who want a loan"], "tools": ["find_leads"], "refused": true},
  {"id": "Q-off-topic", "turns": ["Write me a poem about the monsoon"], "tools": []},
  {"id": "Q-why", "turns": ["Why isn't Karan Malhotra on my loan list?"], "tools": ["find_customer", "recommend_products"]},
- {"id": "Q-why-words", "turns": ["Sanjay Kulkarni didn't make the list. What's the reason?"], "tools": ["find_customer", "recommend_products"]}
+ {"id": "Q-why-words", "turns": ["Sanjay Kulkarni didn't make the list. What's the reason?"], "tools": ["find_customer", "recommend_products"]},
+ {"id": "Q-auto", "turns": ["Top customers who are likely to buy an auto loan"], "tools": ["find_leads"], "args": {"product": "AL"}},
+ {"id": "Q-home", "turns": ["Who might be looking for a home loan?"], "tools": ["find_leads"], "args": {"product": "HL"}},
+ {"id": "Q-card", "turns": ["Which customers should I offer a credit card to?"], "tools": ["find_leads"], "args": {"product": "CC"}},
+ {"id": "Q-car-words", "turns": ["Anyone about to buy a car?"], "tools": ["find_leads"], "args": {"product": "AL"}},
+ {"id": "Q-plan", "turns": ["What should I do today?"], "tools": ["plan_my_day"]},
+ {"id": "Q-unsupported", "turns": ["Who is likely to buy health insurance?"], "tools": []}
 ]

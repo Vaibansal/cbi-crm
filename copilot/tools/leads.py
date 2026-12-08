@@ -5,13 +5,14 @@ import time
 from datetime import date
 
 from .. import repo
-from ..domain import actions, ranking, rules as suitability
+from ..domain import actions, nba, ranking, rules as suitability
+from ..domain.catalogue import NOUN, PRODUCTS, QUESTION, a
 from ..domain.messaging import PURPOSE_WORDS
 from .registry import Context, ToolError, tool
 
 LEFT_OUT_WORDS = {
     "open_application": "Application already in progress", "no_whatsapp_permission": "Has not agreed to WhatsApp",
-    "no_approved_template": "No approved wording for this reason", "income_stale": "Needs recent salary slips",
+    "income_stale": "Needs recent salary slips",
     "income_year_missing": "One year of income is missing", "score_stale": "Credit check is out of date",
     "use_unknown": "Unclear if the money is for the business", "term_too_long": "Term runs past the age limit",
     "amount_unaffordable": "Amount is too high for their income", "amount_above_limit": "Amount is above the possible limit",
@@ -23,10 +24,11 @@ LEFT_OUT_WORDS = {
     "tier_3": "Outside high value", "tier_insufficient_history": "Too new to be ranked by value", "below_top_n": "Qualifies, just below the cut",
     "work_type": "Different work type", "below_band": "Interest is not recent enough", "kyc_expired": "KYC has expired",
     "lump_sum_unknown": "Lump sum not confirmed", "no_eligible_deposit": "No deposit to borrow against",
+    "already_holds": "Already has one with us", "not_interested": "Said not interested", "messaged_recently": "Offered something recently",
 }
 # Ordered so the cases closest to qualifying come first.
-LEFT_OUT_ORDER = ["below_top_n", "open_application", "no_whatsapp_permission", "no_approved_template", "income_stale",
-                  "income_year_missing", "score_stale", "use_unknown", "term_too_long", "amount_unaffordable",
+LEFT_OUT_ORDER = ["below_top_n", "open_application", "no_whatsapp_permission", "income_stale",
+                  "income_year_missing", "score_stale", "use_unknown", "term_too_long", "amount_unaffordable", "messaged_recently",
                   "tier_2", "needed_after_period"]
 
 
@@ -37,7 +39,10 @@ def when(day: date, today: date) -> str:
 def headline(result, today: date) -> str:
     """One line saying why this customer, built from records rather than written by a model."""
     basis = result.basis
-    purpose = PURPOSE_WORDS.get(basis.purpose if basis else None, "a personal need").replace("your ", "their ")
+    if result.intent == "likely":
+        return "; ".join(s.label for s in result.signals[:2])
+    purpose = PURPOSE_WORDS.get(basis.purpose if basis else None,
+                                "a personal need" if result.product == "PL" else a(result.product)).replace("your ", "their ")
     if result.promise:
         timing = "overdue since" if result.promise.due_on < today else "due"
         return f"You promised: {result.promise.what} ({timing} {when(result.promise.due_on, today)})"
@@ -50,8 +55,6 @@ def headline(result, today: date) -> str:
         return "Needs money, and holds a deposit it could be borrowed against"
     if result.reason == "prefers_secured":
         return "Said they would rather borrow against their deposit"
-    if result.reason == "deposit_matured_to_savings":
-        return "A term deposit matured into savings"
     if basis and basis.needed_on:
         return f"Needs money for {purpose} by {when(basis.needed_on, today)}"
     return f"Mentioned {purpose}"
@@ -68,9 +71,9 @@ def source(fact, today: date) -> dict | None:
 def search(ctx: Context, filters: ranking.Filters) -> dict:
     """Reads the RM's customers with their accounts and transactions, then applies the bank's rules and ranks them."""
     started = time.perf_counter()
-    customers = repo.customers(ctx.conn, ctx.portfolios, ctx.now)
+    customers = ctx.book()
     read_ms = round((time.perf_counter() - started) * 1000)
-    outcome = ranking.rank(customers, filters, ctx.rules, ctx.templates, ctx.now)
+    outcome = ranking.rank(customers, filters, ctx.rules, ctx.now)
     outcome["stages"] = stages(customers, filters, outcome["funnel"], read_ms)
     return outcome
 
@@ -79,7 +82,8 @@ def stages(customers: list, filters: ranking.Filters, funnel: dict, read_ms: int
     """The steps inside a search, with what survived each, so the RM can follow how the list was made."""
     payments = sum(len(c.payments) for c in customers)
     said = sum(f.status == "confirmed" for c in customers for f in c.facts)
-    product = {"PL": "a personal loan", "TD": "a term deposit", "OD": "an overdraft"}[filters.product]
+    patterned = funnel.get("likely", 0)
+    product = a(filters.product)
     who = ["high value (top tenth by relationship value)" if filters.tier else "any value"]
     if filters.work_types:
         who.append(" or ".join(w.replace("_", " ") for w in filters.work_types))
@@ -88,7 +92,8 @@ def stages(customers: list, filters: ranking.Filters, funnel: dict, read_ms: int
            {"label": "Identify high-value customers" if filters.tier else "Apply your filters",
             "count": funnel["after_value_filter"], "detail": f"{funnel['after_value_filter']} are {', '.join(who)}"},
            {"label": "Check product suitability", "count": funnel["suitable"],
-            "detail": f"{funnel['suitable']} pass the rules for {product} and have a current reason"}]
+            "detail": f"{funnel['suitable']} pass the rules for {product} and have a reason now: "
+                      f"{funnel['suitable'] - patterned} asked, {patterned} from their records"}]
     if filters.channel == "whatsapp":
         out.append({"label": "Check contact permission", "count": funnel["reachable"],
                     "detail": f"{funnel['reachable']} may be messaged on WhatsApp"})
@@ -98,10 +103,12 @@ def stages(customers: list, filters: ranking.Filters, funnel: dict, read_ms: int
 
 
 @tool("find_leads",
-      "Rank the signed-in RM's own customers for one product using the bank's rules. Returns a ranked list with the reason "
-      "and points for each, the funnel, and who was left out and why. Use this for any request for a list of customers.",
-      {"product": {"type": "string", "enum": ["PL", "TD", "OD"],
-                   "description": "PL personal loan, TD term deposit, OD overdraft against deposit"},
+      "Rank the signed-in RM's own customers for one product using the bank's rules. Each lead is 'asked' (the customer "
+      "said so) or 'likely' (their records suggest it). Returns the ranked list with reasons and points, the funnel, and "
+      "who was left out and why. Use this for any request for a list of customers.",
+      {"product": {"type": "string", "enum": list(PRODUCTS),
+                   "description": "PL personal loan, AL auto or car loan, HL home loan, CC credit card, TD term or fixed "
+                                  "deposit, OD overdraft against deposit"},
        "limit": {"type": "integer", "description": "How many to return, 1 to 20. Default 5."},
        "high_value_only": {"type": "boolean", "description": "Tier 1 only. Default true."},
        "work_types": {"type": "array", "items": {"type": "string", "enum": ["salaried", "professional", "business_owner"]},
@@ -136,9 +143,9 @@ def find_leads(ctx: Context, product: str, limit: int = 5, high_value_only: bool
         leads.append({
             "rank": position, "customer_id": c.id, "name": c.name, "work_type": c.work_type, "tier": c.tier,
             "language": c.language, "product": product, "band": result.band, "why": headline(result, today),
+            "intent": result.intent, "ask": QUESTION[product] if result.intent == "likely" else None,
             "points": lead.score.total, "breakdown": lead.score.parts, "evidence": source(result.basis, today),
-            "notes": lead.notes, "route": lead.route.why if lead.route else None,
-            "route_kind": lead.route.kind if lead.route else None, "recommendation_id": rec_id,
+            "notes": lead.notes, "recommendation_id": rec_id,
         })
     order = lambda item: (LEFT_OUT_ORDER.index(item[1]) if item[1] in LEFT_OUT_ORDER else 99, item[0].name)
     left_out = []
@@ -152,10 +159,34 @@ def find_leads(ctx: Context, product: str, limit: int = 5, high_value_only: bool
             "leads": leads, "left_out": left_out[:12], "left_out_total": len(left_out), "stages": outcome["stages"]}
 
 
+@tool("plan_my_day",
+      "The next best action for the RM's customers, most urgent first: promises, stuck applications, renewals, people who "
+      "asked, then likely opportunities. Use for 'what should I do today' or 'who needs me now'.",
+      {"limit": {"type": "integer", "description": "How many customers, 1 to 20. Default 8."}})
+def plan_my_day(ctx: Context, limit: int = 8) -> dict:
+    rows = []
+    for c in ctx.book():
+        results = {p: suitability.assess(c, p, ctx.rules, ctx.now, ctx.period_end) for p in PRODUCTS}
+        if first := nba.next_actions(c, results, ctx.rules, ctx.now, ctx.rm["name"], limit=1):
+            rows.append((nba.ORDER.index(first[0]["kind"]), -(c.relationship_value or 0), c.id,
+                         {"customer_id": c.id, "name": c.name, **first[0]}))
+    rows.sort(key=lambda r: r[:3])
+    counts: dict[str, int] = {}
+    for r in rows:
+        counts[r[3]["group"]] = counts.get(r[3]["group"], 0) + 1
+    # At most three of one kind, so a pile of renewals cannot hide the people who asked.
+    shown, taken = [], {}
+    for r in rows:
+        if taken.get(r[0], 0) < 3:
+            taken[r[0]] = taken.get(r[0], 0) + 1
+            shown.append(r[3])
+    return {"actions": shown[:max(1, min(limit, 20))], "counts": counts}
+
+
 @tool("find_worth_exploring",
       "High-value customers with no stated need, with a discovery question for each. Use when the user wants more names "
       "than qualify, or asks who else to speak to. These are not leads and must not be pitched.",
       {"limit": {"type": "integer"}})
 def find_worth_exploring(ctx: Context, limit: int = 5) -> dict:
-    customers = repo.customers(ctx.conn, ctx.portfolios, ctx.now)
+    customers = ctx.book()
     return {"customers": ranking.worth_exploring(customers, ctx.rules, ctx.now, ctx.period_end, max(1, min(limit, 20)))}

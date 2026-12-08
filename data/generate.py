@@ -1,4 +1,4 @@
-"""Creates the Demo Bank data from a fixed seed: python data/generate.py
+"""Creates the CBI Bank data from a fixed seed: python data/generate.py
 AI-written text is read from data/narratives. Without it, plain text from content.py is used."""
 import argparse
 import calendar
@@ -122,6 +122,17 @@ def deposit_evidence(c, r):
     c["facts"].append(main)
 
 
+# How often a behaviour appears among customers. The same rates apply to everyone: no name is picked to answer a question.
+HABITS = {"rent": .35, "raise": .18, "vehicle_finished": .11, "dealer": .14, "cab": .12, "property": .20, "other_card": .35,
+          "travel": .18, "large_credit": .18, "card_high": .18, "idle": .16, "rising": .11, "saver": .10,
+          "matured": .04, "maturing": .05}
+
+
+def habits_for(cid):
+    r = rng(cid + ":habits")
+    return {name for name, rate in HABITS.items() if r.random() < rate}
+
+
 def holdings(c, r, since):
     """Deposits, cards and loans for a background customer. Monthly debt is what these cost."""
     floor = min(c["personal_value"].values())
@@ -135,7 +146,8 @@ def holdings(c, r, since):
                                       lien=r.random() < .1, matures_on=matures.isoformat(), opened_on=opened.isoformat()))
     income = c["salary"]["net_monthly"] if c["work_type"] == "salaried" else min(c["owner_income"].values()) / 12
     c["loans"], debt = [], 0
-    for product, share, rate, terms, low, high, first in [("HL", .20, 8.5, (180, 240), .15, .30, "2012-01-01"), ("PL", .08, 12.0, (48, 60), .04, .10, "2023-06-01")]:
+    for product, share, rate, terms, low, high, first in [("HL", .20, 8.5, (180, 240), .15, .30, "2012-01-01"), ("PL", .08, 12.0, (48, 60), .04, .10, "2023-06-01"),
+                                                          ("AL", .07, 9.5, (60, 84), .05, .12, "2022-06-01")]:
         if r.random() >= share:
             continue
         emi, term = round(income * r.uniform(low, high), -2), r.choice(terms)
@@ -179,6 +191,7 @@ def add_customers():
         vary(raw, c)
         c["since"] = "2026-10-01" if c["id"] == "C29" else between(rng(c["id"] + ":since"), "2010-01-01", "2020-12-31").isoformat()
         c["loans"] = case_loans(c)
+        c["habits"] = set(c.get("behaviour", []))   # hand-written cases show only what their label says
         for d in c["deposits"] if c["deposits"] else []:
             d.setdefault("opened_on", add_months(date.fromisoformat(d["matures_on"]), -24).isoformat())
     names = sorted({f"{a} {b}" for a in C.FIRST for b in C.LAST} - {c["name"] for c in people} - set(RM_NAMES))
@@ -201,7 +214,15 @@ def add_customers():
             c["owner_income"] = {y: r.randrange(500, 4300) * 1000 for y in ["2024-25", "2025-26"]}
             c["started_on"] = between(r, add_months(born, 23 * 12), "2022-06-01").isoformat()
             c["credit"] = dict(score=r.randrange(710, 846), monthly_debt=0, max_days_late_12m=0, checked_on="2026-11-30")
+            c["habits"] = habits_for(cid)
             holdings(c, r, c["since"])
+            floor = min(c["personal_value"].values())
+            if "matured" in c["habits"] and floor > 400000:
+                c["deposits"].append(dict(amount=int(floor * .15) // 1000 * 1000, holders="sole", lien=False, matures_on="2026-11-24",
+                                          opened_on="2025-11-24", closed_on="2026-11-24", close_reason="matured_to_savings"))
+            if "maturing" in c["habits"] and floor > 400000:
+                c["deposits"].append(dict(amount=int(floor * .12) // 1000 * 1000, holders="sole", lien=False,
+                                          matures_on=f"2026-12-{r.randint(15, 30)}", opened_on="2025-12-01"))
             if p not in DEMO:
                 if r.random() < .08:
                     loan_evidence(c, r)
@@ -246,9 +267,8 @@ def build(cache=None):
         put("bank.month_end_balance", account_id=a, month_end=month, balance=value)
 
     for p in SET["products"]: put("config.product", **p)
-    put("config.rule_set", rule_version=SET["rule_version"], effective_from="2026-10-01", approved_by="Demo Bank product owner", rules=SET["rules"])
+    put("config.rule_set", rule_version=SET["rule_version"], effective_from="2026-10-01", approved_by="CBI Bank product owner", rules=SET["rules"])
     for x in SET["rates"]: put("config.product_rate", **x)
-    for t in SET["templates"]: put("config.message_template", **t, status="simulated_approved")
     for p, name in zip(PORTFOLIOS, RM_NAMES):
         put("bank.rm", rm_id="RM" + p[1:], name=name)
         put("bank.rm_portfolio", rm_id="RM" + p[1:], portfolio_code=p, valid_from="2010-01-01")
@@ -296,10 +316,18 @@ def build(cache=None):
     return rows, briefs
 
 
+def monthly_income(c):
+    return c["salary"]["net_monthly"] if c["work_type"] == "salaried" else min(c["owner_income"].values()) / 12
+
+
 def money(c, r, party, account, balance, put):
     cid, since = c["id"], c["since"]
     account(cid + "_SAV", "SAV", cid, since)
-    has_mf = r.random() < .6 or cid.startswith("C")
+    habits, income, own = c.get("habits", set()), monthly_income(c), rng(cid + ":savings")
+    # Most people keep a few months' income in savings and invest the rest. Some leave far more lying there.
+    level = own.uniform(14, 30) if "idle" in habits else own.uniform(2, 8)
+    values = [c["personal_value"].get(m, next(iter(c["personal_value"].values()))) for m in MONTHS]
+    has_mf = r.random() < .6 or cid.startswith("C") or max(values) > income * level
     if has_mf:
         account(cid + "_MF", "MF", cid, max(since, "2016-04-01") if cid == "C29" else between(r, since, "2025-12-09").isoformat())
     for j, d in enumerate(c["deposits"]):
@@ -317,7 +345,13 @@ def money(c, r, party, account, balance, put):
             if d["opened_on"] <= m <= d.get("closed_on", "9999"):
                 balance(f"{cid}_TD{j}", m, d["amount"])
                 left -= d["amount"]
-        mf = int(left * .65) if has_mf else 0
+        i = MONTHS.index(m)
+        savings = income * level * own.uniform(.99, 1.01)
+        if "rising" in habits and i >= 8:
+            savings *= 1.07 ** (i - 7)
+        if "saver" in habits and i >= 6:
+            savings += (i - 5) * 1.2 * income
+        mf = max(0, left - int(savings)) if has_mf else 0
         balance(cid + "_SAV", m, left - mf)
         if has_mf: balance(cid + "_MF", m, mf)
     for loan in c["loans"]:
@@ -325,7 +359,9 @@ def money(c, r, party, account, balance, put):
         if loan["product"] == "CC":
             account(a, "CC", cid, opened.isoformat())
             for m in MONTHS:
-                if m >= opened.isoformat(): balance(a, m, round(loan["spend"] * r.uniform(.6, 1.4)))
+                high = "card_high" in habits and m in MONTHS[-2:]
+                amount = monthly_income(c) * r.uniform(.48, .75) if high else min(loan["spend"] * r.uniform(.6, 1.4), monthly_income(c) * .35)
+                if m >= opened.isoformat(): balance(a, m, round(amount))
         else:
             account(a, loan["product"], cid, opened.isoformat(), matures_on=add_months(opened, loan["term"]).isoformat())
             for m in MONTHS:

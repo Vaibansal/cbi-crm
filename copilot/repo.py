@@ -31,10 +31,6 @@ def rule_set(conn) -> tuple[str, dict]:
     return row["rule_version"], row["rules"]
 
 
-def templates(conn) -> list[dict]:
-    return conn.execute("SELECT * FROM config.message_template").fetchall()
-
-
 def product_names(conn) -> dict[str, str]:
     return {r["product_id"]: r["name"] for r in conn.execute("SELECT product_id, name FROM config.product")}
 
@@ -90,6 +86,23 @@ def customers(conn, portfolios: list[str], now: datetime, ids: list[str] | None 
                           WHERE t.posted_on >= %(since)s AND t.posted_on <= (%(now)s)::date
                             AND t.category NOT IN ('household','utilities') ORDER BY t.posted_on""")
 
+    month_ends = grouped("""SELECT h.party_id AS customer_id, a.product_id, b.month_end, sum(b.balance) AS balance
+                          FROM s JOIN bank.account_holder h ON h.party_id = s.customer_id AND h.role = 'primary'
+                          JOIN bank.account a ON a.account_id = h.account_id AND a.product_id IN ('SAV','CC')
+                          JOIN bank.month_end_balance b ON b.account_id = a.account_id
+                          WHERE b.month_end <= (%(now)s)::date
+                          GROUP BY h.party_id, a.product_id, b.month_end ORDER BY b.month_end""")
+    holds = grouped("""SELECT h.party_id AS customer_id, a.product_id FROM s
+                       JOIN bank.account_holder h ON h.party_id = s.customer_id AND h.role = 'primary'
+                       JOIN bank.account a ON a.account_id = h.account_id AND a.closed_on IS NULL""")
+    turned_down = grouped("""SELECT r.customer_id, r.product_id FROM crm.outcome o JOIN crm.recommendation r USING (recommendation_id)
+                             JOIN s ON s.customer_id = r.customer_id
+                             WHERE o.outcome = 'not_interested' AND o.recorded_at <= %(now)s
+                               AND o.recorded_at >= (%(now)s)::timestamptz - interval '90 days'""")
+    offers = grouped("""SELECT r.customer_id, max(a.acted_at) AS at FROM crm.rm_action a
+                        JOIN crm.recommendation r USING (recommendation_id) JOIN s ON s.customer_id = r.customer_id
+                        WHERE a.action = 'simulated_send' AND a.acted_at <= %(now)s GROUP BY r.customer_id""")
+
     out = []
     for r in base:
         i = r["customer_id"]
@@ -124,6 +137,10 @@ def customers(conn, portfolios: list[str], now: datetime, ids: list[str] | None 
             permission_dates={p["purpose"]: p["recorded_at"].date() for p in permissions[i]},
             last_whatsapp_inbound=seen.get("last_inbound"), last_contact=seen.get("last_contact"),
             payments=[Payment(t["posted_on"], float(t["amount"]), t["category"], t["counterparty"]) for t in payments[i]],
+            balances={code: [float(x["balance"]) for x in month_ends[i] if x["product_id"] == code] for code in ("SAV", "CC")},
+            holds={x["product_id"] for x in holds[i]},
+            not_interested={x["product_id"] for x in turned_down[i]},
+            last_offer=offers[i][0]["at"].date() if offers[i] else None,
         ))
     return out
 
@@ -232,6 +249,15 @@ def record_salary_proof(conn, customer_id: str, now: datetime) -> None:
                     WHERE customer_id = %(c)s ORDER BY verified_on DESC LIMIT 1 ON CONFLICT DO NOTHING""",
                  {"c": customer_id, "day": now.date()})
 
+def save_outcome(conn, rm_id: str, recommendation_id: str, outcome: str, now: datetime) -> dict | None:
+    """Records what happened after a suggestion, only for the RM whose request produced it."""
+    found = conn.execute("""SELECT r.customer_id, r.product_id FROM crm.recommendation r JOIN crm.query_run q USING (run_id)
+                            WHERE r.recommendation_id = %s AND q.rm_id = %s""", [recommendation_id, rm_id]).fetchone()
+    if found:
+        conn.execute("INSERT INTO crm.outcome VALUES (%s,%s,%s,%s,%s)", [new_id("o"), recommendation_id, rm_id, outcome, now])
+    return found
+
+
 def audit(conn, when: datetime, rm_id: str | None, event: str, details: dict) -> None:
     conn.execute("INSERT INTO crm.audit_event (occurred_at, rm_id, event, details) VALUES (%s,%s,%s,%s)",
                  [when, rm_id, event, Jsonb(details)])
@@ -258,13 +284,12 @@ def save_recommendation(conn, run_id: str, customer_id: str, result, position: i
     return rec_id
 
 
-def save_draft(conn, rec_id: str, route: str, template_id: str | None, language: str, slots: dict | None, body: str,
-               problems: list[dict], model: str | None, now: datetime) -> str:
+def save_draft(conn, rec_id: str, language: str, based_on: list[str], body: str, problems: list[dict], model: str | None,
+               now: datetime) -> str:
     draft_id = new_id("d")
-    conn.execute("""INSERT INTO crm.message_draft (draft_id, recommendation_id, route, template_id, language, slot_values,
-                    body, check_results, status, model_version, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                 [draft_id, rec_id, route, template_id, language, Jsonb(slots) if slots else None, body, Jsonb(problems),
-                  "blocked" if problems else "draft", model, now])
+    conn.execute("""INSERT INTO crm.message_draft (draft_id, recommendation_id, language, based_on, body, check_results, status,
+                    model_version, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                 [draft_id, rec_id, language, Jsonb(based_on), body, Jsonb(problems), "blocked" if problems else "draft", model, now])
     return draft_id
 
 

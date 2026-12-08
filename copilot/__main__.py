@@ -16,7 +16,7 @@ def main() -> None:
     options = parser.parse_args()
     db.load(reset=options.reset)
     mode = f"AI on ({config.MODEL})" if config.ai_enabled() else "AI off (keyword planner). Set ANTHROPIC_API_KEY to turn it on."
-    print(f"RM Copilot on http://{options.host}:{options.port}  -  {mode}", flush=True)
+    print(f"CRM on http://{options.host}:{options.port}  -  {mode}", flush=True)
     uvicorn.run("copilot.api:app", host=options.host, port=options.port, log_level="warning")
 
 

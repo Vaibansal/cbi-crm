@@ -71,7 +71,7 @@ export const longDate = (iso) => new Date(iso).toLocaleDateString('en-IN', { day
 export const monthName = (iso) => new Date(iso).toLocaleDateString('en-IN', { month: 'short', year: '2-digit', ...IST });
 export const seconds = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 export const words = (text) => String(text ?? '').replaceAll('_', ' ');
-export const sentence = (text) => { const t = words(text).replace(/(emi|upi|kyc)/gi, (w) => w.toUpperCase()); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
+export const sentence = (text) => { const t = words(text).replace(/\b(emi|upi|kyc)\b/gi, (w) => w.toUpperCase()); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
 export const initials = (name) => name.split(' ').map((w) => w[0]).slice(0, 2).join('');
 
 export function money(value) {
@@ -84,7 +84,11 @@ export function money(value) {
 }
 
 export const WORK = { salaried: 'Salaried', professional: 'Professional', business_owner: 'Business owner' };
-export const PRODUCT = { PL: 'Personal loan', TD: 'Term deposit', OD: 'Overdraft against deposit' };
+export const PRODUCT = { PL: 'Personal loan', AL: 'Auto loan', HL: 'Home loan', CC: 'Credit card', TD: 'Term deposit', OD: 'Overdraft against deposit' };
+export const NOUN = { PL: 'personal loan', AL: 'auto loan', HL: 'home loan', CC: 'credit card', TD: 'term deposit', OD: 'overdraft' };
+export const aProduct = (code) => `${'aeiou'.includes(NOUN[code][0]) ? 'an' : 'a'} ${NOUN[code]}`;
+// Where a lead comes from: the customer said so, or their records suggest it.
+export const INTENT = { asked: 'Asked', likely: 'Likely' };
 export const TIER = { 1: 'High value', 2: 'Mid value', 3: 'Standard', insufficient_history: 'New' };
 export const STATUS = {
   recommendable: 'Suitable', needs_information: 'Needs information', exclude: 'Not suitable', defer: 'Asked to wait',

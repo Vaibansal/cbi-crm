@@ -6,7 +6,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 Kind = Literal["interest", "need", "refusal", "deferral", "withdrawal", "secured_preference", "enquiry_closed"]
-Product = Literal["PL", "TD", "OD"]
+Product = Literal["PL", "AL", "HL", "CC", "TD", "OD"]
 Purpose = Literal["home_repairs", "wedding", "course_fees", "moving", "medical", "travel", "inventory", "other"]
 
 

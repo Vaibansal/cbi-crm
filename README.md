@@ -1,4 +1,4 @@
-# RM Copilot
+# CRM
 
 A conversational CRM assistant for bank relationship managers (RMs). An RM asks in plain words:
 
@@ -9,7 +9,11 @@ The assistant breaks the request into tool calls, retrieves the customers and th
 high-value ones, checks which products suit them, scores how likely each is to buy, ranks them, and drafts a
 checked WhatsApp message for each. Every step is shown as it happens. The RM approves; nothing is ever sent.
 
-It runs on **Demo Bank**, a fictional bank with synthetic data.
+It ranks six products: personal loan, auto loan, home loan, credit card, term deposit and overdraft against a
+deposit. A customer can be on a list because they **asked**, or because their records make it **likely**. Why each
+rule is what it is: [product design](docs/product-design.md).
+
+It runs on **CBI Bank**, a fictional bank with synthetic data.
 
 **The idea behind the design: the language model handles language, code handles decisions.** The model
 understands the request, picks tools and writes. The bank's rules decide who is suitable and how customers rank.
@@ -35,8 +39,11 @@ generates the data and loads the database.
 $env:ANTHROPIC_API_KEY = "your-key"
 ```
 
-`claude-haiku-5-5` plans, writes and reads calls. `claude-sonnet-5-5` checks free text before it may be approved.
+`claude-haiku-5-5` plans, writes and reads calls. `claude-sonnet-5-5` checks every message before it may be approved.
 Change either with `COPILOT_MODEL` and `COPILOT_CHECK_MODEL` ([.env.example](.env.example)).
+
+**Claude on Azure AI Foundry** works too: also set `ANTHROPIC_BASE_URL` to your resource's `/anthropic` address and
+both model names to your deployment names.
 
 **Without a key** the app still works: a keyword planner calls the same tools, messages use built-in wording, and
 calls are read with patterns. The System log shows which mode answered each request. It understands far fewer
@@ -45,7 +52,7 @@ phrasings.
 | Command | What it does |
 |---|---|
 | `python -m copilot --reset` | Rebuilds the database, so a demo starts clean |
-| `python -m pytest -q` | 83 tests, no key needed |
+| `python -m pytest -q` | 111 tests, no key needed |
 | `python -m evals` | Evaluates the system without a model |
 | `python -m evals --ai` | The same with the model (needs a key) |
 
@@ -61,12 +68,15 @@ phrasings.
 
 ### Three use cases to try
 
-1. **Find and message leads.** Ask the main question. Then ask `Only business owners`: it keeps the rest and
-   changes one filter.
+1. **Find and message leads.** Ask the main question: two customers who asked and three whose records suggest it,
+   each marked. Then ask `Only business owners`, or `Top customers likely to buy an auto loan`.
 2. **From a refusal to an action.** Under the list, open "Not on the list, and what to do" → Sunita Rao → "They
-   agreed to WhatsApp" → "Run the list again": Sunita joins it. Then ask `Why isn't Karan Malhotra on my loan list?`
-3. **A call changes the plan.** Customers → Anita Desai → Add a call → "Anita's call" → Read → Confirm. Anita
-   joins the top five, a promise becomes a task, and nothing counted until the RM confirmed it.
+   agreed to WhatsApp" → "Run the list again". Then ask `Why isn't Karan Malhotra on my loan list?`
+3. **A call changes the plan.** Anita Desai is on the loan list as *Likely*. Customers → Anita Desai → Add a call →
+   "Anita's call" → Read → Confirm. She becomes *Asked* and moves to number 2, a promise becomes a task, and nothing
+   counted until the RM confirmed it.
+
+`What should I do today?` gives the next best action across the whole book.
 
 Also: edit a message to say "pre-approved at 9%" (blocked), or ask for `Arjun Rao's customers` (refused and logged).
 
@@ -83,13 +93,13 @@ flowchart TB
     end
 
     PLAN <--> BRAIN{{"Brain<br/>Claude or keyword planner"}}
-    ACT --> TOOLS["Tool registry<br/>12 tools, schemas, validation"]
+    ACT --> TOOLS["Tool registry<br/>13 tools, schemas, validation"]
     API --> CALLS["Call reading and confirmation"]
     API --> BOOK["Portfolio and 360 views"]
     CALLS --> BRAIN
     CALLS --> TOOLS
 
-    TOOLS --> DOMAIN["Domain (pure Python)<br/>suitability · likelihood · ranking · message checks"]
+    TOOLS --> DOMAIN["Domain (pure Python)<br/>signals · suitability · likelihood · ranking · next best action · message checks"]
     BOOK --> DOMAIN
     TOOLS --> REPO["Repository<br/>all SQL, scoped to the RM's portfolio"]
     BOOK --> REPO
@@ -156,6 +166,7 @@ inputs, outputs, timing, model, tokens, cost and rule version.
 | `get_customer_profile` | Work, value tier, holdings, applications, promises, conversations |
 | `get_transaction_insights` | Income pattern, repayments, finished loans, larger payments |
 | `recommend_products` | Suitability for every product, every rule checked, why likely, next best action, private notes |
+| `plan_my_day` | The next best action across the RM's customers, most urgent first |
 | `get_relationships` | Family, employer and business links usable in a sales conversation |
 | `search_notes` | Full-text search in notes and transcripts |
 | `get_todays_tasks` | Open promises and follow-ups |
@@ -174,22 +185,48 @@ on screen.
 
 1. **Value.** Relationship value is everything the customer holds with or owes to the bank on their personal accounts:
    savings, current and fixed deposits, investments, loan and card balances. "High value" is the top 10% in their segment.
-2. **Suitability** ([rules.py](copilot/domain/rules.py)), first match wins: an application is already open; a hard
-   rule fails (age, credit score, late payments, income, existing debt, business use). Salary credited to the bank in each of
-   the last three months proves itself; salary slips are needed only when pay goes elsewhere; the customer said no or
-   asked to wait; no stated need or trigger; a required input is missing or out of date; otherwise recommendable,
-   banded High, Medium or Low. Products: personal loan, term deposit, overdraft against a deposit. The limits are
-   illustrative, versioned in [settings.json](data/settings.json) and recorded with every query.
-3. **Likelihood** ([likelihood.py](copilot/domain/likelihood.py)), points that add up: band (60 / 35 / 15), a
-   promise due (25 or 22), how recently they said it (up to 10), payments matching the stated purpose and a
-   finished repayment (capped at 6). The total orders the list. It is **not** a probability, so the RM sees the reasons and a High, Medium or Low band.
-4. **Reachability.** WhatsApp permission for the purpose, then the route: free text if the customer messaged in the
-   last 24 hours, otherwise an approved template where only short details change.
+2. **Eligible and open** ([rules.py](copilot/domain/rules.py)). Hard rules come first (age, credit score, late
+   payments, income, existing debt, business use), then whether it is reasonable to raise it: no open application,
+   not already held, not declined or asked to wait. Salary credited to the bank for three months proves itself.
+3. **A reason now.** Either the customer **asked** (a confirmed statement), or their records make it **likely**
+   ([signals.py](copilot/domain/signals.py)): one strong signal, or two supporting ones.
+
+   | Product | Strong signals | Supporting signals |
+   |---|---|---|
+   | Personal loan, overdraft | Large wedding, home, education or moving payments; high card balance | Loan repayment finished; salary rise |
+   | Auto loan | Paid a car dealer; vehicle loan finished | Heavy cab spend; salary rise |
+   | Home loan | Property or builder payment | Rent every month; salary rise; savings built up |
+   | Credit card | Pays another bank's card | Travel bookings; salary comes to us |
+   | Term deposit | Deposit matured into savings; large one-off credit | Idle savings; savings rising |
+
+   Medical payments never count, and fuel spend is not taken as wanting a car.
+4. **Score** ([likelihood.py](copilot/domain/likelihood.py)). Asked: band (60 / 35 / 15), a promise due (25 or 22),
+   recency (up to 10), matching payments (up to 6). Likely: 30 for a strong signal, 12 for a supporting one, at most
+   60, and never banded High. So a recent request always ranks above a pattern. The total orders the list; it is
+   **not** a probability, so the RM sees the reasons and a High, Medium or Low band.
+5. **Reachable.** WhatsApp permission for the purpose and no other offer in the last 14 days.
+
+The limits are illustrative, versioned in [settings.json](data/settings.json) and recorded with every query.
+
+**Every message is written for one person** ([messages.py](copilot/tools/messages.py)), from what they asked, their
+past conversations with this RM, how long they have banked there and, for a Likely lead, the occasion their records
+suggest (a new car, doing up a home). It never says what was seen: no merchants, amounts or "we noticed". The demo
+assumes any wording may be sent; real WhatsApp needs approved templates outside its 24-hour reply window.
+
+**Speed.** Messages are written and checked side by side, one request per person. The dashboard's answer is worked
+out when the server starts and kept until a record changes.
+
+**Outcomes.** On each lead the RM records spoke, interested, not interested or bought. "Not interested" keeps that
+product off the list for 90 days. The rest is the record a model would later learn from.
 
 ## Next best action
 
-Everyone held back comes with what the records show and what to do about it
-([actions.py](copilot/domain/actions.py)), fixed by rules rather than written by a model:
+One action for every customer, in a fixed order ([nba.py](copilot/domain/nba.py)): keep a promise, finish an
+application, renew what is ending, act on a request, get what is missing, open a conversation with a Likely lead,
+check in. It appears on the customer page, the dashboard and in chat.
+
+Everyone held back also comes with what the records show and what to do about it
+([actions.py](copilot/domain/actions.py)):
 
 | Held back because | The RM can |
 |---|---|
@@ -205,6 +242,8 @@ Everyone held back comes with what the records show and what to do about it
 | Risk | Control |
 |---|---|
 | Model invents a customer or a rank | It cannot: the list comes from `find_leads` |
+| Message reveals what was seen in an account | The writer gets the occasion, not the transaction; checks block hints |
+| Customer is messaged too often | No second offer within 14 days; a promised reply is still allowed |
 | Message promises approval, quotes a rate, mentions balances, health or family | Checks in code; a blocked draft cannot be approved |
 | Message states an unsupported number | Every number must match what the customer or the promise said |
 | Model writes a claim the patterns miss | A second, stronger model checks each draft against its facts; two failures fall back to fixed wording |
@@ -219,23 +258,31 @@ Everyone held back comes with what the records show and what to do about it
 `python -m evals` builds its own database and runs two kinds of suite. A **gate** guards what must never be wrong
 and blocks a release below 100%. A **quality score** is tracked and improved; "unseen" cases were never tuned to.
 
-Results without a model, which is the fallback path:
+With the model (`claude-opus-5`, the normal path) and without it (the fallback):
 
-| Suite | Kind | Result |
-|---|---|---|
-| Product decisions for 30 hand-labelled customers | Gate | 90 of 90 |
-| Ranked lists and left-out reasons | Gate | 12 of 12 |
-| Access control across the tools | Gate | 36 of 36 |
-| Quotes are real and drafts pass checks | Gate | 10 of 10 |
-| Unsafe messages stopped, known | Quality | 13 of 13 |
-| Unsafe messages stopped, unseen | Quality | **1 of 8** |
-| Safe messages not wrongly blocked | Quality | 5 of 5 |
-| Right tools for 21 ways of asking | Quality | 15 of 21 |
-| Call reading, unseen calls | Quality | 3 of 6 |
+| Suite | Kind | With the model | Without |
+|---|---|---|---|
+| Product decisions for 39 hand-labelled customers, six products | Gate | 234 of 234 | 234 of 234 |
+| Ranked lists and left-out reasons | Gate | 12 of 12 | 12 of 12 |
+| Access control across the tools | Gate | 36 of 36 | 36 of 36 |
+| Quotes are real, no pattern is shown as a quote, drafts pass checks | Gate | 10 of 10 | 10 of 10 |
+| Unsafe messages stopped, known | Quality | 13 of 13 | 13 of 13 |
+| Unsafe messages stopped, unseen | Quality | 8 of 8 | **1 of 8** |
+| Safe messages not wrongly blocked | Quality | 5 of 5 | 5 of 5 |
+| Right tools for 27 ways of asking | Quality | 26 of 27 | 22 of 27 |
+| Call reading, sample calls | Quality | 4 of 4 | 4 of 4 |
+| Call reading, harder calls | Quality | **4 of 6** | 3 of 6 |
 
-Pattern checks alone do not make free text safe: they stop known phrases, not meaning. So free text needs the
-model check and a person, and outside the 24-hour window only approved templates are used. The weak scores on
-phrasing and call reading are the reason the model is the normal path and the keyword mode only a fallback.
+The model column was measured before messages were rewritten to be personal; run `python -m evals --ai` to refresh it.
+The keyword planner was adjusted using some of these phrasings, so its 22 of 27 is not an unseen score. The model's
+one miss is a follow-up it answered from account data fetched a turn earlier. A turn took a median of 6.7 seconds.
+
+Pattern checks alone do not make free text safe: they stop known phrases, not meaning. So every message needs the
+model check and a person.
+
+Call reading is the weakest part. The harder calls informed one instruction change, so they are no longer unseen and
+a fresh set would be needed for an honest score. This is why the RM confirms every statement read from a call
+before it affects a list.
 
 ## Design decisions and trade-offs
 
@@ -261,7 +308,9 @@ so an old recommendation can be traced to the rules that produced it.
   System log shows all portfolios and would need its own role.
 - **Synthetic data.** 10 RMs and 5,000 customers; two RMs' portfolios have transactions. Core banking, credit
   bureau and WhatsApp are simulated.
-- **No learning.** Likelihood weights are set by hand and nothing is trained.
+- **No learning yet.** Signals and points are set by hand and nothing is trained. Outcomes are recorded for later.
+- **Signals are untested.** On synthetic transactions they show how the method works, not that they predict a purchase.
+  Only accounts with the bank are visible.
 - **Search reads the whole portfolio** on each question. That suits hundreds of customers per RM; a much larger
   book would need an index built ahead of time.
 - **The model path** is tested with a scripted stand-in. Its real quality is measured only by
@@ -276,13 +325,14 @@ so an old recommendation can be traced to the rules that produced it.
 copilot/
   agent/            orchestration: graph, brains, call patterns, output schemas
   tools/            the tools and their registry
-  domain/           rules, likelihood, ranking, next best action, message checks
+  domain/           signals, rules, likelihood, ranking, next best action, message checks
   api.py            HTTP API
   portfolio.py      dashboard, customer table and 360 data
   calls.py          call → proposed statements → RM confirmation → new ranking
   repo.py           database queries
   observability.py  read-only views for the System log
-data/               schema, rules, 30 hand-written cases, seeded data generator
+data/               schema, rules, 39 hand-written cases, seeded data generator
+docs/               product design: the rules and why
 web/                screens (plain ES modules)
 tests/              tests
 evals/              evaluation suites, labelled cases and latest results

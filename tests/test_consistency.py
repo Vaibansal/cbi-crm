@@ -48,7 +48,7 @@ def test_someone_paid_into_our_account_is_never_asked_to_prove_salary(conn):
 
 def test_every_held_back_customer_has_a_reason_and_a_next_step_in_plain_words(conn):
     for ctx, customers in books(conn):
-        found = ranking.rank(customers, ranking.Filters(period_end=ctx.period_end), ctx.rules, ctx.templates, ctx.now)
+        found = ranking.rank(customers, ranking.Filters(period_end=ctx.period_end), ctx.rules, ctx.now)
         for c, code in found["left_out"]:
             result = suitability.assess(c, "PL", ctx.rules, ctx.now, ctx.period_end)
             told = actions.explain(c, code, result, ctx.rules, ctx.now, ctx.rm["name"])
@@ -64,12 +64,12 @@ def test_messages_read_like_a_person_wrote_them(conn):
     for d in drafted["drafts"]:
         assert d["status"] == "draft", d
         assert "STOP" not in d["message"] and "{{" not in d["message"] and "Neha Kapoor" not in d["message"]
-        assert not CODE.search(d["message"] + d["route"])
+        assert not CODE.search(d["message"] + " ".join(d["based_on"]))
 
 
 def listed(ctx, conn):
     customers = repo.customers(conn, ctx.portfolios, ctx.now)
-    found = ranking.rank(customers, ranking.Filters(period_end=ctx.period_end, limit=20), ctx.rules, ctx.templates, ctx.now)
+    found = ranking.rank(customers, ranking.Filters(period_end=ctx.period_end, limit=20), ctx.rules, ctx.now)
     return {lead.customer.name for lead in found["leads"]}
 
 

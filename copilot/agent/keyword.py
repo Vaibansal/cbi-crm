@@ -8,14 +8,18 @@ import re
 
 from .brain import Step, ToolCall, Turn
 
-PRODUCT_WORDS = {"TD": r"term deposit|fixed deposit|\bfd\b", "OD": r"overdraft|against (a |the |their )?deposit",
-                 "PL": r"personal loan|\bloan\b"}
+PRODUCT_WORDS = {"TD": r"term deposit|fixed deposit|\bfds?\b", "OD": r"overdraft|against (a |the |their )?deposit",
+                 "AL": r"\b(auto|car|vehicle) loans?\b|\b(buy|new) (a )?car\b", "HL": r"home loans?|housing loans?|mortgage",
+                 "CC": r"credit cards?", "PL": r"personal loan|\bloan\b"}
+NOT_OFFERED = r"gold loan|insurance|mutual fund|\bsip\b|business loan|education loan|demat"
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "ten": 10, "fifteen": 15, "twenty": 20}
 STOP_WORDS = {"What", "Who", "Show", "Give", "Find", "Draft", "Create", "Tell", "Same", "Only", "And", "The", "Should",
               "Can", "Calculate", "Personal", "Loan", "Term", "Deposit", "WhatsApp", "Search", "Today", "My", "Make",
               "How", "Is", "Are", "For", "With", "Top", "List", "Do", "Please", "Customers", "Overdraft", "Monday", "January",
-              "Why", "Which", "Does", "Policy", "Rule", "May", "Message"}
-HELP = ("I couldn't follow that. Try: \"top 5 for a personal loan with messages\", \"only business owners\", "
+              "Why", "Which", "Does", "Policy", "Rule", "May", "Message", "Anyone", "Whom"}
+CAN_RANK = "I can rank personal loans, auto loans, home loans, credit cards, term deposits and overdrafts."
+HELP = ("I couldn't follow that. Try: \"top 5 for an auto loan with messages\", \"what should I do today\", "
+        "\"only business owners\", "
         "\"what should I discuss with <name>\", \"why isn't <name> on my list\", \"what are my tasks today\" "
         "or \"who else is worth exploring\".")
 
@@ -57,17 +61,23 @@ class KeywordBrain:
 
         other = next((n for n in self.rm_names if n != turn.rm["name"] and n.split()[0].lower() in low), None)
         refine = bool(turn.memory.get("lead_filters")) and re.search(
-            r"business owner|salaried|professional|only|instead|make it|same|again|all customers|high likelihood|top \w+|all tiers|term deposit|overdraft", low)
+            r"business owner|salaried|professional|only|instead|make it|same|again|all customers|high likelihood|top \w+|all tiers|term deposit|overdraft|(auto|car|home) loan|credit card", low)
         wants_list = bool(re.search(r"\btop\b|\blist\b|customers|leads|likely|who (should|can|do) i", low)) or bool(refine)
+        # "Who might want a home loan?" is a list too: a product is named and no one in particular.
+        wants_list = wants_list or bool(product_of(low) and re.search(r"^(who|anyone|which)\b", low))
         wants_messages = bool(re.search(r"message|whatsapp|draft", low))
         person = person_in(text, turn.rm["name"])
 
+        if found := re.search(NOT_OFFERED, low):
+            return self._say(f"I can't rank {found.group(0)}. {CAN_RANK}")
+        if re.search(r"what should i do|my day|who needs me|next best action|today'?s plan", low) and not person:
+            return self._plan(turn, done)
         why = re.search(r"^why\b|\bwhy (is|isn|can|does|not|was)|not (on|in) (the|my) list", low)
         if why and (person or turn.memory.get("customer")):
             return self._why(turn, done, person, product_of(low) or "PL")
         if re.search(r"explore|who else|no stated need", low):
             return self._explore(done, turn)
-        if re.search(r"\btasks?\b|promises?|my day|today'?s plan|due today|follow.?ups?", low) and not person:
+        if re.search(r"\btasks?\b|promises?|due today|follow.?ups?", low) and not person:
             return self._tasks(done, turn)
         if re.search(r"\bemi\b|instal?ment", low) and (found := self._amount_and_term(low)):
             if "calculate_emi" not in done:
@@ -124,7 +134,7 @@ class KeywordBrain:
         filters.pop("portfolio_owner", None)
         if product := product_of(low):
             filters["product"] = product
-        count = re.search(r"(?:top|make it|list)\s+(\d+|%s)\b" % "|".join(NUMBER_WORDS), low)
+        count = re.search(r"(?:top|make it|list|give me|show me)\s+(\d+|%s)\b" % "|".join(NUMBER_WORDS), low)
         if count:
             filters["limit"] = int(count.group(1)) if count.group(1).isdigit() else NUMBER_WORDS[count.group(1)]
         kinds = [k for k, p in {"business_owner": r"business", "salaried": r"salaried", "professional": r"professional"}.items()
@@ -190,6 +200,15 @@ class KeywordBrain:
                 parts.append(f"Their account shows a recent payment to {payments[0]['payee']}, which is worth a question, not a pitch.")
         parts += [note["text"] for note in advice["rm_notes"]]
         return self._say(" ".join(parts))
+
+    def _plan(self, turn: Turn, done: dict) -> Step:
+        if "plan_my_day" not in done:
+            return self._call(turn, "plan_my_day", {})
+        rows = done["plan_my_day"]["result"]["data"]["actions"]
+        if not rows:
+            return self._say("Nothing needs you right now.")
+        listed = "; ".join(f"{r['name']}: {r['title']}" for r in rows[:3])
+        return self._say(f"Start here. {listed}.")
 
     def _tasks(self, done: dict, turn: Turn) -> Step:
         if "get_todays_tasks" not in done:

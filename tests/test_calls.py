@@ -38,13 +38,16 @@ def test_nothing_counts_until_the_rm_confirms(conn):
     ctx = context(conn, "RM01", now=AFTER_CALL)
     heard = calls.read_call(ctx, "C06", text(ANITA), datetime.fromisoformat(ANITA["occurred_at"]))
     assert len(heard["facts"]) == 2 and len(heard["promises"]) == 1
-    assert "C06" not in top_five(ctx)
+    # Before the call is confirmed her records alone put her on the list, as a Likely lead.
+    before = run_tool(ctx, "find_leads", {"product": "PL"})["data"]["leads"]
+    assert [x["intent"] for x in before if x["customer_id"] == "C06"] == ["likely"]
 
     result = calls.confirm_call(ctx, heard["interaction_id"],
                                 [{"fact_id": f["fact_id"], "accept": True} for f in heard["facts"]], heard["promises"])
     assert [x["customer_id"] for x in result["top_five"]] == WANTED["expected_list"]
-    assert [d["customer_id"] for d in result["displaced"]] == [WANTED["expected_displaced"]]
-    assert result["rank_before"] is None and result["rank_after"] == 2
+    assert result["rank_before"] == WANTED["expected_rank_before"] and result["rank_after"] == 2
+    assert [x["intent"] for x in run_tool(ctx, "find_leads", {"product": "PL"})["data"]["leads"]
+            if x["customer_id"] == "C06"] == ["asked"]
     assert [p["product"] for p in result["advice"]["products"] if p["status"] == "recommendable"] == ["PL", "TD"]
     assert [n["code"] for n in result["advice"]["rm_notes"]] == ["borrow_and_deposit"]
 
@@ -63,7 +66,7 @@ def test_rejected_statements_do_nothing(conn):
     heard = calls.read_call(ctx, "C06", text(ANITA), datetime.fromisoformat(ANITA["occurred_at"]))
     result = calls.confirm_call(ctx, heard["interaction_id"],
                                 [{"fact_id": f["fact_id"], "accept": False} for f in heard["facts"]], [])
-    assert result["rank_after"] is None and not result["displaced"]
+    assert result["rank_after"] == result["rank_before"] and not result["displaced"]
 
 
 def test_another_rm_cannot_touch_the_call(conn):

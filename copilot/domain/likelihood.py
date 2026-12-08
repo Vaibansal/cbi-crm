@@ -7,8 +7,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from . import signals as patterns
 from .models import Customer, Payment
 from .rules import Assessment
+from .signals import ended_emis
 
 CATEGORY_WORDS = {
     "home_improvement": "home improvement", "wedding_services": "wedding services", "jewellery": "jewellery",
@@ -27,15 +29,6 @@ class Score:
     parts: list[dict]
 
 
-def ended_emis(payments: list[Payment], today: date) -> list[tuple[str, date]]:
-    """Loan repayments that ran for months and then stopped in the last 120 days."""
-    seen: dict[str, list[date]] = {}
-    for p in payments:
-        if p.category == "emi" and p.posted_on <= today:
-            seen.setdefault(p.counterparty, []).append(p.posted_on)
-    return [(name, max(days)) for name, days in seen.items() if len(days) >= 3 and 45 < (today - max(days)).days <= 120]
-
-
 def purpose_payments(payments: list[Payment], today: date, days: int, categories: list[str] | None = None) -> list[Payment]:
     wanted = categories if categories is not None else list(CATEGORY_WORDS)
     return sorted((p for p in payments if p.category in wanted and p.amount < 0 and 0 <= (today - p.posted_on).days <= days),
@@ -44,6 +37,14 @@ def purpose_payments(payments: list[Payment], today: date, days: int, categories
 
 def score(customer: Customer, result: Assessment, rules: dict, now: datetime) -> Score:
     w, today = rules["likelihood"], now.date()
+    if result.intent == "likely":
+        # Points for each pattern, up to the cap, so a pattern never outranks a recent request.
+        room, parts = w["likely_cap"], []
+        for signal in result.signals:
+            worth = min(room, patterns.points(signal, rules))
+            room -= worth
+            parts.append({"label": signal.label, "points": worth, "detail": signal.detail})
+        return Score(round(sum(p["points"] for p in parts), 1), parts)
     parts = [{"label": STRENGTH.get(result.reason, "A current need"), "points": w["band_points"][result.band], "detail": ""}]
     if result.promise:
         due_now = result.promise.due_on <= today

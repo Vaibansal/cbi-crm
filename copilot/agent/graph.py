@@ -19,6 +19,7 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
 from .. import config as settings, db, repo
+from ..domain.catalogue import NOUN
 from ..tools import context, run_tool
 from .brain import Turn
 from .keyword import KeywordBrain
@@ -61,6 +62,8 @@ def describe(name: str, args: dict, result: dict) -> str:
         return f"{len(data['matches'])} notes found"
     if name == "find_worth_exploring":
         return f"{len(data['customers'])} people"
+    if name == "plan_my_day":
+        return f"{len(data['actions'])} actions, most urgent first"
     if name == "check_message":
         return "Passes the checks" if data["allowed"] else f"Blocked: {data['problems'][0]['detail']}"
     return "Done"
@@ -72,7 +75,7 @@ TITLES = {"find_leads": "Ranked your customers", "draft_messages": "Wrote and ch
           "search_notes": "Searched notes", "get_relationships": "Looked at relationships",
           "get_todays_tasks": "Checked your tasks",
           "calculate_emi": "Calculated the EMI", "check_message": "Checked the wording",
-          "find_worth_exploring": "Found people worth a question"}
+          "find_worth_exploring": "Found people worth a question", "plan_my_day": "Worked out your next actions"}
 
 
 def evidence(result: dict) -> dict:
@@ -104,7 +107,7 @@ def carried(memory: dict) -> list[str]:
     items = []
     if filters := memory.get("lead_filters"):
         kinds = " or ".join(k.replace("_", " ") for k in filters.get("work_types") or [])
-        words = [{"PL": "personal loan", "TD": "term deposit", "OD": "overdraft"}[filters.get("product", "PL")],
+        words = [NOUN[filters.get("product", "PL")],
                  "high value" if filters.get("high_value_only", True) else "any value", kinds,
                  f"top {filters.get('limit', 5)}"]
         items.append("Last search: " + ", ".join(w for w in words if w))

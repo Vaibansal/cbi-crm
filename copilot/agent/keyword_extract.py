@@ -70,8 +70,10 @@ def extract(transcript: str, today: date) -> Extraction:
             low = sentence.lower()
             secured = re.search(r"against (my |the )?(fixed )?deposit", low)
             deposit = re.search(r"lump sum|fixed deposit|term deposit|put away", low) and not secured
+            other = ("AL" if re.search(r"(car|auto|vehicle) loan", low) else "HL" if re.search(r"home loan|housing loan", low)
+                     else "CC" if re.search(r"credit card", low) else None)
             loan = re.search(r"personal loan|\bemi\b|\bloan\b", low)
-            product = "PL" if secured or loan else "TD" if deposit else None
+            product = other or ("PL" if secured or loan else "TD" if deposit else None)
             if not product:
                 # A correction, such as a new date, applies to what was said before it.
                 if (new_date := _date(sentence, today)) and "PL" in facts:
@@ -86,7 +88,7 @@ def extract(transcript: str, today: date) -> Extraction:
                 continue
             needed = turn_date.isoformat() if turn_date and product == "PL" else None
             facts[product] = ExtractedFact(
-                kind="interest" if product == "PL" else "need", product=product, quote=sentence,
+                kind="need" if product == "TD" else "interest", product=product, quote=sentence,
                 purpose=purpose if product == "PL" else None,
                 use_of_funds=("business" if re.search(r"stock|business|shop", low) else "personal") if product == "PL" else None,
                 amount=_amount(sentence), term_months=_term(sentence), needed_on=needed,

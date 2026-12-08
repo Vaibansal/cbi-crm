@@ -5,12 +5,13 @@ would be replaced by the identity from single sign-on; everything behind it alre
 from __future__ import annotations
 
 import json
-import re
+import threading
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import date
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg.types.json import Jsonb
@@ -23,7 +24,26 @@ from .tools import context, run_tool
 from .tools.messages import model_review
 from .tools.registry import ToolError, jsonable
 
-app = FastAPI(title="RM Copilot", docs_url="/api/docs", openapi_url="/api/openapi.json")
+# The dashboard reads the whole book, so its answer is kept until something is changed.
+DASHBOARD: dict[str, dict] = {}
+CHANGES = [0]
+
+
+@asynccontextmanager
+async def lifespan(_):
+    """Works out both demo dashboards while the server starts, so the first visitor does not wait."""
+    def warm():
+        for rm in ("RM01", "RM02"):
+            try:
+                get_portfolio(rm)
+            except Exception:   # the app must start even if this fails; the page will report the error
+                pass
+    threading.Thread(target=warm, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="CRM", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=2000)
 STATUS = {"not_found": 404, "access_denied": 403, "unknown_rm": 403}
 
 
@@ -31,6 +51,9 @@ STATUS = {"not_found": 404, "access_denied": 403, "unknown_rm": 403}
 async def check_for_new_files(request, call_next):
     """The screens are plain files: have the browser ask each time, so an update is never half old."""
     response = await call_next(request)
+    if request.method == "POST" and request.url.path != "/api/ask":   # asking changes no record
+        CHANGES[0] += 1
+        DASHBOARD.clear()
     response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
@@ -127,10 +150,18 @@ def get_conversation(session_id: str, rm: str = Depends(rm_id)):
 
 @app.get("/api/portfolio")
 def get_portfolio(rm: str = Depends(rm_id)):
+    if rm in DASHBOARD:
+        return DASHBOARD[rm]
+    seen = CHANGES[0]
     with session(rm) as (ctx, _):
-        return jsonable({**portfolio.overview(ctx),
-                         "tasks": unwrap(run_tool(ctx, "get_todays_tasks", {}))["tasks"],
-                         "explore": unwrap(run_tool(ctx, "find_worth_exploring", {"limit": 5}))["customers"]})
+        ctx.loaded = ctx.book()   # read once, used by all four parts
+        found = jsonable({**portfolio.overview(ctx),
+                          "tasks": unwrap(run_tool(ctx, "get_todays_tasks", {}))["tasks"],
+                          "explore": unwrap(run_tool(ctx, "find_worth_exploring", {"limit": 5}))["customers"],
+                          "plan": unwrap(run_tool(ctx, "plan_my_day", {"limit": 8}))})
+    if seen == CHANGES[0]:
+        DASHBOARD[rm] = found
+    return found
 
 
 @app.get("/api/customers")
@@ -192,14 +223,28 @@ def post_next_step(customer_id: str, step: NextStep, rm: str = Depends(rm_id)):
         return {"done": done, "changes_eligibility": step.kind != "task"}
 
 
+class Outcome(BaseModel):
+    outcome: str
+
+
+@app.post("/api/recommendations/{recommendation_id}/outcome")
+def post_outcome(recommendation_id: str, body: Outcome, rm: str = Depends(rm_id)):
+    """What happened after a suggestion. "Not interested" keeps that product off the list for a while."""
+    said = {"spoke": "spoken to", "interested": "interested", "not_interested": "not interested", "bought": "bought"}
+    if body.outcome not in said:
+        raise HTTPException(400, "Unknown outcome.")
+    with session(rm) as (ctx, _):
+        found = repo.save_outcome(ctx.conn, rm, recommendation_id, body.outcome, ctx.now)
+        if not found:
+            raise ToolError("not_found", "No such suggestion.")
+        repo.audit(ctx.conn, ctx.now, rm, "outcome", {**found, "outcome": body.outcome})
+        return {"done": f"Recorded: {said[body.outcome]}"}
+
+
 class DraftAction(BaseModel):
     action: str                       # edit, simulate_send, discard
     body: str | None = Field(default=None, max_length=1000)
-    slots: dict[str, str] | None = None
     use_ai: bool = True
-
-
-NAME_DETAIL = re.compile(r"[^\W\d_]+(?:[ .'-]+[^\W\d_]+){0,2}\.?")
 
 
 @app.post("/api/drafts/{draft_id}")
@@ -216,26 +261,11 @@ def post_draft(draft_id: str, change: DraftAction, rm: str = Depends(rm_id)):
 
         if change.action == "edit":
             started = time.perf_counter()
-            if draft["route"] == "template":
-                # Approved wording stays fixed. Only its short slots can change, and only to something like a name.
-                slots = dict(draft["slot_values"] or {})
-                for key, value in (change.slots or {}).items():
-                    value = value.strip()
-                    if key not in slots or len(value) > 30 or not (value == slots[key] or NAME_DETAIL.fullmatch(value)):
-                        raise ToolError("bad_input", "Only a name, up to three words, can be changed in an approved template.")
-                    slots[key] = value
-                template = next(t for t in ctx.templates
-                                if t["template_id"] == draft["template_id"] and t["language"] == draft["language"])
-                text = messaging.render(template["body"], slots)
-                problems, checked_by = messaging.check_message(text, result, ctx.rm["name"]), "fixed rules"
-            else:
-                text = (change.body or "").strip()
-                problems, checked_by = model_review(ctx, customer, result, text)
-                slots = None
+            text = (change.body or "").strip()
+            problems, checked_by = model_review(ctx, customer, result, text)
             status = "blocked" if problems else "draft"
-            ctx.conn.execute("""UPDATE crm.message_draft SET edited_body = %s, check_results = %s, status = %s,
-                                slot_values = coalesce(%s, slot_values) WHERE draft_id = %s""",
-                             [text, Jsonb(problems), status, Jsonb(slots) if slots else None, draft_id])
+            ctx.conn.execute("UPDATE crm.message_draft SET edited_body = %s, check_results = %s, status = %s WHERE draft_id = %s",
+                             [text, Jsonb(problems), status, draft_id])
             if problems:
                 repo.audit(ctx.conn, ctx.now, rm, "draft_blocked", {"draft_id": draft_id, "rules": [p["rule"] for p in problems]})
             spent = brain.usage if brain else {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}

@@ -1,8 +1,8 @@
 // The portfolio at a glance. Every figure is computed from the filtered customers.
-import { h, load, money, shortDate, monthName, sentence, badge, avatar, PRODUCT, TIER, WORK } from './lib.js';
+import { h, load, money, shortDate, monthName, sentence, badge, avatar, aProduct, INTENT, PRODUCT, TIER, WORK } from './lib.js';
 import { donut, bars, line, counter, COLOURS } from './charts.js';
 import { noFilters, apply, filterBar } from './filters.js';
-import { taskList, exploreList } from './artifacts.js';
+import { taskList, exploreList, planList } from './artifacts.js';
 
 const filters = noFilters();
 let product = 'PL';
@@ -16,7 +16,7 @@ export function dashboardPage(redraw) {
   const found = load('portfolio', '/portfolio', redraw);
   if (found.loading) return h('p', { class: 'muted page' }, 'Loading your portfolio…');
   if (found.error) return h('p', { class: 'problem' }, found.error);
-  const { customers, months, tasks, explore } = found.data;
+  const { customers, months, tasks, explore, plan } = found.data;
   const rows = apply(customers, filters, product);
   const ids = new Set(rows.map((c) => c.customer_id));
 
@@ -40,31 +40,40 @@ export function dashboardPage(redraw) {
 
   return h('div', { class: 'page dashboard' },
     h('header', {}, h('div', {}, h('h1', {}, 'Your portfolio'), h('p', { class: 'muted' }, `${rows.length} of ${customers.length} customers · as of ${shortDate(found.data.today)}`)),
-      h('button', { class: 'primary', onClick: () => window.dispatchEvent(new CustomEvent('ask', { detail: `Top 5 customers for a ${PRODUCT[product].toLowerCase()} this month with WhatsApp messages` })) }, 'Get this month’s top 5')),
+      h('button', { class: 'primary', onClick: () => window.dispatchEvent(new CustomEvent('ask', { detail: `Top 5 customers for ${aProduct(product)} this month with WhatsApp messages` })) }, 'Get this month’s top 5')),
     filterBar(customers, filters, product, (p) => { product = p; }, redraw),
     h('div', { class: 'grid kpis' },
       kpi('Relationship value', total('relationship_value'), `${money(total('deposits') + total('investments'))} deposits and investments`, money),
       kpi('High-value customers', highValue.length, 'top tenth by relationship value'),
-      kpi(`Suitable for a ${product === 'OD' ? 'overdraft' : PRODUCT[product].toLowerCase()}`, suitable.length, `${bands.high ?? 0} with high likelihood`),
+      kpi(`Leads for ${aProduct(product)}`, suitable.length, `${suitable.filter((c) => c.products[product].intent === 'asked').length} asked, ${suitable.filter((c) => c.products[product].intent === 'likely').length} likely`),
       kpi('Open promises', mine.length, `${mine.filter((t) => t.urgency !== 'upcoming').length} due now`),
       kpi('Deposits maturing', maturing.length, 'in the next 60 days')),
     h('div', { class: 'grid two-one' },
-      card('Relationship value, month by month', 'last 12 months', line(held, money)),
+      card('What to do next', 'across your whole book, most urgent first', planList(plan)),
+      h('div', { class: 'column' },
+      card('Leads by product', 'this month · click to switch', h('div', {}, Object.keys(PRODUCT).map((code) => {
+        const leads = rows.filter((c) => c.products[code].this_month);
+        const asked = leads.filter((c) => c.products[code].intent === 'asked').length;
+        return h('button', { class: `by-product ${code === product ? 'on' : ''}`, onClick: () => { product = code; redraw(); } },
+          h('span', {}, PRODUCT[code]), h('b', {}, leads.length), h('span', { class: 'muted small' }, `${asked} asked · ${leads.length - asked} likely`));
+      }))),
       card('Likelihood to buy', PRODUCT[product], donut([
         { label: 'High', value: bands.high ?? 0, colour: COLOURS[0] },
         { label: 'Medium', value: bands.medium ?? 0, colour: COLOURS[1] },
         { label: 'Low', value: bands.low ?? 0, colour: COLOURS[2] },
-      ], suitable.length, 'suitable'))),
-    h('div', { class: 'grid three' },
-      card('From portfolio to leads', PRODUCT[product], bars(funnel)),
+      ], suitable.length, 'leads')))),
+    h('div', { class: 'grid two-one' },
+      card('Relationship value, month by month', 'last 12 months', line(held, money)),
+      card('From portfolio to leads', PRODUCT[product], bars(funnel))),
+    h('div', { class: 'grid two' },
       card('Who cannot be offered it, and why', null, bars(blockers.slice(0, 6).map(([label, value]) => ({ label, value })), COLOURS[4])),
       card('What they are paying for', 'last 90 days', bars(sorted(spend).slice(0, 6).map(([label, value]) => ({ label: sentence(label), value, text: money(value) })), COLOURS[2]))),
     h('div', { class: 'grid two-one' },
-      card('Best opportunities now', PRODUCT[product], table(['Customer', 'Why', 'Likelihood', 'Value'],
+      card('Best opportunities now', PRODUCT[product], table(['Customer', 'Why', 'Source', 'Likelihood', 'Value'],
         suitable.slice().sort((a, b) => b.products[product].points - a.products[product].points).slice(0, 8).map((c) => ({
           onClick: open(c.customer_id),
           cells: [h('span', { class: 'cell-name' }, avatar(c.name, 'small'), c.name), c.products[product].reason,
-            badge(c.products[product].band, c.products[product].band), money(c.relationship_value)],
+            badge(`intent-${c.products[product].intent}`, INTENT[c.products[product].intent]), badge(c.products[product].band, c.products[product].band), money(c.relationship_value)],
         })))),
       card('Customer mix', null, donut(Object.keys(TIER).map((t, i) => ({ label: TIER[t], value: rows.filter((c) => c.tier === t).length, colour: COLOURS[i] })), rows.length, 'customers'),
         bars(Object.entries(WORK).map(([k, label]) => ({ label, value: rows.filter((c) => c.work_type === k).length })), COLOURS[3]))),

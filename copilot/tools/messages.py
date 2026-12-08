@@ -5,19 +5,36 @@ import re
 
 from .. import repo
 from ..domain import messaging, rules as suitability
+from ..domain.catalogue import NOUN, PRODUCTS
 from .leads import LEFT_OUT_WORDS
 from .registry import Context, ToolError, tool
 
 
 def writing_brief(ctx: Context, c, result) -> dict:
-    """The only facts the writer is given. No balances, income, score or family details."""
+    """What the writer is given about one person. No balances, income, score or transactions."""
     basis = result.basis
-    return {"customer_first_name": c.preferred_name, "rm_name": ctx.rm["name"], "bank": messaging.BANK,
+    opened = ctx.conn.execute("""SELECT min(a.opened_on) AS since FROM bank.account a JOIN bank.account_holder h USING (account_id)
+                                 WHERE h.party_id = %s""", [c.id]).fetchone()["since"]
+    chats = ctx.conn.execute("""SELECT occurred_at, channel, body FROM crm.interaction
+                                WHERE customer_id = %s AND rm_id = %s AND occurred_at <= %s ORDER BY occurred_at DESC LIMIT 3""",
+                             [c.id, ctx.rm["rm_id"], ctx.now]).fetchall()
+    return {"customer_first_name": c.preferred_name, "rm_name": ctx.rm["name"].split()[0], "bank": messaging.BANK,
             "language": "Hinglish in Latin script" if c.language == "hinglish" else "English",
+            "product": NOUN[result.product],
             "what_they_said": basis.quote if basis else None,
             "topic": messaging.PURPOSE_WORDS.get(basis.purpose if basis else None),
             "needed_by": f"{basis.needed_on.day} {basis.needed_on:%B}" if basis and basis.needed_on else None,
-            "promise": result.promise.what if result.promise else None}
+            "promise": result.promise.what if result.promise else None,
+            "occasion": messaging.occasion(result) if result.intent == "likely" else None,
+            "long_standing_customer": True if opened and (ctx.now.date() - opened).days > 365 * 5 else None,
+            "recent_chats": [f"{x['occurred_at']:%B %Y}, {x['channel']}: {x['body'][:400]}" for x in chats] or None}
+
+
+def based_on(brief: dict) -> list[str]:
+    """For the RM: what this message was written from."""
+    return [words for key, words in (("promise", "your promise"), ("what_they_said", "what they asked"),
+                                     ("occasion", "what their records suggest"), ("recent_chats", "your past conversations"),
+                                     ("long_standing_customer", "a long relationship")) if brief.get(key)]
 
 
 def model_review(ctx: Context, c, result, text: str) -> tuple[list[dict], str]:
@@ -76,16 +93,16 @@ def write_free_form(ctx: Context, people: list, instructions: str | None) -> dic
                 retry.append((c, result))
         waiting = retry
     for c, result in people:
-        done.setdefault(c.id, (messaging.plain_message(c, result, ctx.rm["name"]), None, history[c.id]))
+        done.setdefault(c.id, (messaging.plain_message(c, result, ctx.rm["name"], ctx.now.date()), None, history[c.id]))
     return done
 
 
 @tool("draft_messages",
-      "Prepare a WhatsApp draft for each customer, using only confirmed facts and the allowed route (approved template, "
-      "or free text inside the 24-hour reply window). Every draft is checked. Call after find_leads.",
+      "Write a personal WhatsApp draft for each customer from what they said, their past conversations and the reason "
+      "they are on the list. Every draft is checked. Call after find_leads.",
       {"customer_ids": {"type": "array", "items": {"type": "string"}},
-       "product": {"type": "string", "enum": ["PL", "TD", "OD"]},
-       "instructions": {"type": "string", "description": "Tone or length wishes from the RM. Applies to free text only."}},
+       "product": {"type": "string", "enum": list(PRODUCTS)},
+       "instructions": {"type": "string", "description": "Tone or length wishes from the RM."}},
       ["customer_ids", "product"])
 def draft_messages(ctx: Context, customer_ids: list, product: str, instructions: str | None = None) -> dict:
     if not 1 <= len(customer_ids) <= 20:
@@ -97,43 +114,30 @@ def draft_messages(ctx: Context, customer_ids: list, product: str, instructions:
     for customer_id in customer_ids:
         c = ctx.customer(str(customer_id))
         result = suitability.assess(c, product, ctx.rules, ctx.now, ctx.period_end)
-        route, blocked = (None, None)
-        if result.disposition == "recommendable":
-            route, blocked = messaging.route(c, result, ctx.rules, ctx.templates, ctx.now)
-        else:
-            blocked = result.reason
-        planned.append((c, result, route, blocked))
-    written = write_free_form(ctx, [(c, r) for c, r, route, blocked in planned
-                                    if not blocked and route.kind == "free_form"], instructions)
-    for c, result, route, blocked in planned:
+        blocked = (messaging.blocked_reason(c, result, ctx.rules, ctx.now) if result.disposition == "recommendable"
+                   else result.reason)
+        planned.append((c, result, blocked))
+    written = write_free_form(ctx, [(c, r) for c, r, blocked in planned if not blocked], instructions)
+    for c, result, blocked in planned:
         if blocked:
             drafts.append({"customer_id": c.id, "name": c.name, "status": "refused",
                            "reason": f"No message: {LEFT_OUT_WORDS.get(blocked, 'not suitable now').lower()}"})
             continue
-        everything = {p: suitability.assess(c, p, ctx.rules, ctx.now, ctx.period_end) for p in suitability.RECOMMENDABLE}
+        everything = {p: suitability.assess(c, p, ctx.rules, ctx.now, ctx.period_end) for p in ("PL", "TD")}
         rec_id = repo.save_recommendation(ctx.conn, query_id, c.id, result, None,
                                           [n["code"] for n in suitability.rm_notes(c, everything, ctx.now)])
-        slots, model, history, problems = None, None, [], []
-        if route.kind == "template":
-            template = next(t for t in ctx.templates if t["template_id"] == route.template_id and t["language"] == c.language)
-            values = messaging.template_slots(c, result, ctx.rm["name"], ctx.now.date())
-            slots = {k: values[k] for k in template["slots"]}
-            body = messaging.render(template["body"], slots)   # approved wording; only slots vary, and they come from records
-        else:
-            body, model, history = written[c.id]
-            problems = messaging.check_message(body, result, ctx.rm["name"])
-        draft_id = repo.save_draft(ctx.conn, rec_id, route.kind, route.template_id, c.language, slots, body, problems,
-                                   model, ctx.now)
-        written_by = model or ("approved template" if route.kind == "template" else "built-in wording")
+        body, model, history = written[c.id]
+        problems = messaging.check_message(body, result, ctx.rm["name"])
+        used = based_on(writing_brief(ctx, c, result))
+        draft_id = repo.save_draft(ctx.conn, rec_id, c.language, used, body, problems, model, ctx.now)
         drafts.append({"draft_id": draft_id, "customer_id": c.id, "name": c.name, "status": "blocked" if problems else "draft",
-                       "route": route.why, "route_kind": route.kind,
-                       "opt_out": route.kind == "template" and template["category"] == "marketing", "template_id": route.template_id, "language": c.language,
-                       "message": body, "problems": problems, "written_by": written_by, "attempts": history})
+                       "based_on": used, "language": c.language, "message": body, "problems": problems,
+                       "written_by": model or "built-in wording", "attempts": history})
     return {"query_id": query_id, "drafts": drafts, "simulation": "No message is sent. The RM approves each one."}
 
 
 @tool("check_message", "Check wording the RM proposes against the message rules, before it is used.",
-      {"customer_id": {"type": "string"}, "text": {"type": "string"}, "product": {"type": "string", "enum": ["PL", "TD", "OD"]}},
+      {"customer_id": {"type": "string"}, "text": {"type": "string"}, "product": {"type": "string", "enum": list(PRODUCTS)}},
       ["customer_id", "text"])
 def check_message(ctx: Context, customer_id: str, text: str, product: str = "PL") -> dict:
     c = ctx.customer(customer_id)

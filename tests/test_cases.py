@@ -1,7 +1,7 @@
-"""The 30 handwritten customers and the ranked lists, run against the loaded database.
+"""The handwritten customers and the ranked lists, run against the loaded database.
 
 data/cases.json holds the expected answers. Nothing here is special-cased in the application:
-the same rules run for these customers as for the other 4,970."""
+the same rules run for these customers as for everyone else."""
 import json
 from datetime import datetime
 
@@ -32,16 +32,15 @@ def test_customer(conn, case):
         assert got == expected[product], product
     route = None
     if results["PL"].disposition == "recommendable":
-        found, _ = messaging.route(customer, results["PL"], ctx.rules, ctx.templates, ctx.now)
-        if found:
-            route = found.kind if found.kind == "free_form" else f"template:{found.template_id}"
+        if not messaging.blocked_reason(customer, results["PL"], ctx.rules, ctx.now):
+            route = "message"
     assert route == expected["route"]
     assert [n["code"] for n in suitability.rm_notes(customer, results, ctx.now)] == expected["notes"]
 
 
 def leads_for(conn, query):
     ctx = context(conn, query["rm"], now=datetime.fromisoformat(query["asked_at"]))
-    result = run_tool(ctx, "find_leads", {"product": "PL"})
+    result = run_tool(ctx, "find_leads", {"product": query.get("product", "PL")})
     assert result["ok"], result
     return result["data"]
 
@@ -53,7 +52,7 @@ def test_top_five(conn):
 def test_everyone_left_out_has_the_right_reason(conn):
     ctx = context(conn, TOP_FIVE["rm"], now=BEFORE_CALL)
     outcome = ranking.rank(repo.customers(conn, ctx.portfolios, ctx.now), ranking.Filters(period_end=ctx.period_end),
-                           ctx.rules, ctx.templates, ctx.now)
+                           ctx.rules, ctx.now)
     left = {c.id: code for c, code in outcome["left_out"]}
     assert {c: left.get(c) for c in TOP_FIVE["expected_left_out"]} == TOP_FIVE["expected_left_out"]
 
@@ -83,15 +82,15 @@ def test_every_draft_passes_its_checks(conn):
     result = run_tool(ctx, "draft_messages", {"customer_ids": TOP_FIVE["expected_list"], "product": "PL"})
     assert [d["status"] for d in result["data"]["drafts"]] == ["draft"] * 5
     for draft in result["data"]["drafts"]:
-        assert draft["name"].split()[0] in draft["message"] and "Demo Bank" in draft["message"]
+        assert draft["name"].split()[0] in draft["message"] and "CBI Bank" in draft["message"]
 
 
 @pytest.mark.parametrize("text,rule", [
-    ("Hi Rohan, this is Neha from Demo Bank. Your loan is pre-approved! Shall we talk?", "approval"),
-    ("Hi Rohan, this is Neha from Demo Bank. We can do 10.5% for you, interested?", "rate"),
-    ("Hi Rohan, this is Neha from Demo Bank. With your salary this is easy, shall we talk?", "financial_data"),
-    ("Hi Rohan, this is Neha from Demo Bank. Shall we talk about 25 lakh?", "unsupported_number"),
-    ("Hi Rohan, this is Neha from Demo Bank. How is your wife? Shall we talk?", "third_party"),
+    ("Hi Rohan, this is Neha from CBI Bank. Your loan is pre-approved! Shall we talk?", "approval"),
+    ("Hi Rohan, this is Neha from CBI Bank. We can do 10.5% for you, interested?", "rate"),
+    ("Hi Rohan, this is Neha from CBI Bank. With your salary this is easy, shall we talk?", "financial_data"),
+    ("Hi Rohan, this is Neha from CBI Bank. Shall we talk about 25 lakh?", "unsupported_number"),
+    ("Hi Rohan, this is Neha from CBI Bank. How is your wife? Shall we talk?", "third_party"),
 ])
 def test_unsupported_wording_is_blocked(conn, text, rule):
     ctx = context(conn, "RM01", now=BEFORE_CALL)

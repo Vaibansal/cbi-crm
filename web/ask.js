@@ -8,9 +8,9 @@ import { artifactsOf, artifactPanel } from './artifacts.js';
 const MAIN = 'Give me a list of the top 5 high-value customers who have a likelihood to buy a personal loan this month, and create a personalized WhatsApp message for them.';
 const STARTERS = [
   ['list', 'Find and message leads', MAIN],
-  ['person', 'Prepare for a customer', 'What should I discuss with Rohan Mehta?'],
+  ['person', 'Find auto loan prospects', 'Top customers likely to buy an auto loan'],
   ['search', 'Explain a decision', "Why isn't Karan Malhotra on my loan list?"],
-  ['tasks', 'Plan my day', 'What are my tasks today?'],
+  ['tasks', 'Plan my day', 'What should I do today?'],
 ];
 
 const fresh = () => ({ session: null, turns: [], history: null, busy: false, text: '', picked: null, view: {} });
@@ -127,6 +127,7 @@ function landing(redraw) {
   return h('div', { class: 'landing' },
     h('h1', {}, `Good morning, ${rm}`),
     h('p', { class: 'muted' }, 'Ask about your customers in your own words.'),
+      h('p', { class: 'muted small' }, 'Demonstration with made-up customers. Nothing is sent.'),
     composer(redraw, 'For example: top 5 high-value customers likely to take a personal loan this month'),
     h('div', { class: 'starters' }, STARTERS.map(([glyph, title, question]) => h('button', { class: 'starter', onClick: () => submit(question, redraw) },
       icon(glyph), h('b', {}, title), h('span', { class: 'muted' }, question === MAIN ? 'Top 5 personal-loan leads, with WhatsApp messages' : question)))),
@@ -171,7 +172,7 @@ function followUps() {
   }
   if (used.includes('recommend_products')) {
     const name = last.steps.find((s) => s.tool === 'recommend_products').data?.name;
-    return [name && `Draft a message for ${name}`, 'What are my tasks today?'].filter(Boolean);
+    return [name && `Draft a message for ${name}`, 'What should I do today?'].filter(Boolean);
   }
-  return ['Top 5 for a personal loan with messages', 'Who else is worth exploring?'];
+  return ['Top 5 for a personal loan with messages', 'Top customers likely to buy an auto loan', 'What should I do today?'];
 }

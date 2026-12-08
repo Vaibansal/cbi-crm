@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 
 from . import config, repo
 from .agent import keyword_extract
+from .domain.catalogue import PRODUCTS
 from .tools import context, run_tool
 from .tools.registry import Context, ToolError
 
@@ -119,7 +120,7 @@ def confirm_call(ctx: Context, interaction_id: str, decisions: list[dict], promi
     tasks = []
     for promise in promises:
         due, what = _day(promise.get("due_on")), str(promise.get("what", "")).strip()
-        if not due or not what or promise.get("product") not in (None, "PL", "TD", "OD"):
+        if not due or not what or promise.get("product") not in (None, *PRODUCTS):
             raise ToolError("bad_input", "A promise needs a description and a date.")
         task_id = repo.new_id("t")
         ctx.conn.execute("""INSERT INTO crm.task (task_id, customer_id, rm_id, product_id, kind, description, due_on, status,

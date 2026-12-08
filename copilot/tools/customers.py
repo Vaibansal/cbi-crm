@@ -4,9 +4,11 @@ from __future__ import annotations
 from datetime import timedelta
 
 from .. import repo
-from ..domain import actions, messaging, rules as suitability
+from ..domain import actions, messaging, nba, rules as suitability
 from ..domain.calc import age_on, emi, rupees
-from ..domain.likelihood import CATEGORY_WORDS, ended_emis, purpose_payments, score
+from ..domain.catalogue import QUESTION
+from ..domain.likelihood import CATEGORY_WORDS, purpose_payments, score
+from ..domain.signals import ended_emis, enough
 from .leads import LEFT_OUT_WORDS, headline, source
 from .registry import Context, ToolError, tool
 
@@ -69,21 +71,25 @@ def recommend_products(ctx: Context, customer_id: str) -> dict:
     products = []
     for r in ranked:
         basis = r.basis
-        item = {"product": r.product, "name": names[r.product], "status": r.disposition, "band": r.band,
+        item = {"product": r.product, "name": names[r.product], "status": r.disposition, "band": r.band, "intent": r.intent,
+                "ask": QUESTION[r.product] if r.intent == "likely" else None,
+                "raised": bool(r.evidence) or any(f.product == r.product for f in c.facts) or enough(r.signals)
+                          or any(a["product"] == r.product for a in c.open_applications),
                 "reason": headline(r, today) if r.disposition == "recommendable" else LEFT_OUT_WORDS.get(r.reason, r.reason),
                 "evidence": source(basis, today),
                 "checks": [{"rule": k.name, "passed": k.passed, "detail": k.detail} for k in r.checks]}
         if r.disposition == "recommendable":
             points = score(c, r, ctx.rules, ctx.now)
             item["points"], item["breakdown"] = points.total, points.parts
-            _, blocked = messaging.route(c, r, ctx.rules, ctx.templates, ctx.now)
+            blocked = messaging.blocked_reason(c, r, ctx.rules, ctx.now)
             if basis and basis.needed_on and basis.needed_on > ctx.period_end:
                 blocked = "needed_after_period"
             item["held_back"] = LEFT_OUT_WORDS.get(blocked, blocked) if blocked else None
             held_code = blocked
         else:
             # Advice is worth showing only where the customer has actually raised the product.
-            raised = any(f.product == r.product for f in c.facts) or any(a["product"] == r.product for a in c.open_applications)
+            raised = (any(f.product == r.product for f in c.facts) or any(a["product"] == r.product for a in c.open_applications)
+                      or enough(r.signals))
             held_code = r.reason if raised and r.reason != "no_need" else None
         if held_code:
             item["next_best"] = actions.explain(c, held_code, r, ctx.rules, ctx.now, ctx.rm["name"])
@@ -97,6 +103,7 @@ def recommend_products(ctx: Context, customer_id: str) -> dict:
     due = [{"what": p.what, "due_on": p.due_on, "product": p.product} for p in c.promises
            if p.due_on <= today + timedelta(days=1)]
     return {"customer_id": c.id, "name": c.name, "promises_due": due, "products": products,
+            "next_actions": nba.next_actions(c, results, ctx.rules, ctx.now, ctx.rm["name"]),
             "rm_notes": suitability.rm_notes(c, results, ctx.now), "rule_version": ctx.rule_version}
 
 

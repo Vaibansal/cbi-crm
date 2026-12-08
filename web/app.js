@@ -65,7 +65,6 @@ window.addEventListener('ask', (e) => { location.hash = 'ask'; openAsk(e.detail,
 window.addEventListener('hashchange', () => {
   const { name } = route();
   if (name === 'activity') resetActivity();
-  if (name === 'dashboard' || name === 'customers') forget('portfolio');
   if (name === 'customer') forget('customer');
   resetCustomer();
   redraw();

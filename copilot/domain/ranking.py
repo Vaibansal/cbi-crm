@@ -4,8 +4,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 
-from .likelihood import CATEGORY_WORDS, Score, ended_emis, purpose_payments, score
-from .messaging import Route, route
+from .likelihood import CATEGORY_WORDS, Score, purpose_payments, score
+from .signals import ended_emis, enough
+from .messaging import blocked_reason
 from .models import Customer
 from .rules import Assessment, assess, rm_notes
 
@@ -29,24 +30,24 @@ class Lead:
     customer: Customer
     result: Assessment
     score: Score
-    route: Route | None
     notes: list[dict]
 
 
-def rank(customers: list[Customer], filters: Filters, rules: dict, templates: list[dict], now: datetime) -> dict:
+def rank(customers: list[Customer], filters: Filters, rules: dict, now: datetime) -> dict:
     period_end = filters.period_end
     qualified: list[Lead] = []
     left_out: list[tuple[Customer, str]] = []
-    funnel = {"in_portfolio": len(customers), "after_value_filter": 0, "suitable": 0, "reachable": 0, "returned": 0}
+    funnel = {"in_portfolio": len(customers), "after_value_filter": 0, "suitable": 0, "likely": 0, "reachable": 0, "returned": 0}
 
     for c in customers:
         wrong_tier = filters.tier and c.tier != filters.tier
         wrong_work = filters.work_types and c.work_type not in filters.work_types
         if not wrong_tier and not wrong_work:
             funnel["after_value_filter"] += 1
-        # Only people with something on record for this product are worth explaining.
-        on_record = any(f.product == filters.product for f in c.facts) or any(a["product"] == filters.product for a in c.open_applications)
         result = assess(c, filters.product, rules, now, period_end)
+        # Only people with a reason on record for this product are worth explaining.
+        on_record = (any(f.product == filters.product for f in c.facts)
+                     or any(a["product"] == filters.product for a in c.open_applications) or enough(result.signals))
 
         reason = None
         if wrong_work:
@@ -64,20 +65,20 @@ def rank(customers: list[Customer], filters: Filters, rules: dict, templates: li
                 left_out.append((c, reason))
             continue
         funnel["suitable"] += 1
+        funnel["likely"] += result.intent == "likely"
 
-        message_route = None
         if filters.channel == "whatsapp":
-            message_route, blocked = route(c, result, rules, templates, now)
-            if blocked:
+            if blocked := blocked_reason(c, result, rules, now):
                 left_out.append((c, blocked))
                 continue
         funnel["reachable"] += 1
-        everything = {p: result if p == filters.product else assess(c, p, rules, now, period_end) for p in ("PL", "TD", "OD")}
-        qualified.append(Lead(c, result, score(c, result, rules, now), message_route, rm_notes(c, everything, now)))
+        everything = {p: result if p == filters.product else assess(c, p, rules, now, period_end) for p in ("PL", "TD")}
+        qualified.append(Lead(c, result, score(c, result, rules, now), rm_notes(c, everything, now)))
 
     qualified.sort(key=lambda l: (-l.score.total,
                                   l.result.promise.due_on if l.result.promise else date.max,
                                   -(l.result.basis.stated_at.timestamp() if l.result.basis else 0),
+                                  -max((s.on.toordinal() for s in l.result.signals if s.on), default=0),
                                   -(l.customer.relationship_value or 0),
                                   l.customer.id))
     leads = qualified[:filters.limit]

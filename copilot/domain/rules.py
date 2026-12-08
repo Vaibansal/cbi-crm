@@ -1,18 +1,23 @@
 """Product suitability for one customer, one product, one date.
 
 Order of precedence, first match wins:
-1 open application, 2 hard rule failed, 3 customer blocked or deferred it,
-4 no need or trigger, 5 input missing or stale, 6 recommendable.
-Every hard rule that was tested is recorded, so a result can be explained."""
+1 open application, 2 hard rule failed, 3 already holds it, 4 customer blocked or deferred it,
+5 no reason now (neither asked nor enough signals), 6 input missing or stale, 7 recommendable.
+Every hard rule that was tested is recorded, so a result can be explained.
+
+A lead is either "asked" (the customer said so) or "likely" (their records suggest it). Rules decide
+eligibility the same way for both: a pattern can never make an ineligible customer eligible."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from . import signals as patterns
 from .calc import add_months, age_on, emi, rupees
+from .catalogue import PRODUCTS
 from .models import Customer, Fact, Promise
 
-RECOMMENDABLE = ("PL", "TD", "OD")
+RECOMMENDABLE = PRODUCTS
 POSITIVE = ("interest", "need")
 
 
@@ -32,6 +37,8 @@ class Assessment:
     evidence: list[Fact] = field(default_factory=list)
     promise: Promise | None = None
     checks: list[Check] = field(default_factory=list)
+    intent: str | None = None                     # asked or likely
+    signals: list = field(default_factory=list)   # patterns seen for this product, whatever the outcome
 
     @property
     def basis(self) -> Fact | None:
@@ -73,7 +80,47 @@ def assess(customer: Customer, product: str, rules: dict, now: datetime, period_
     if open_app:
         return Assessment(product, "service_existing", "open_application",
                           checks=[Check("Open application", False, f"{open_app['case_owner']}: {open_app['next_action']}")])
-    return {"PL": _personal_loan, "TD": _term_deposit, "OD": _overdraft}[product](customer, rules, now, period_end)
+    found = patterns.detect(customer, product, rules, now.date())
+    decide = {"PL": _personal_loan, "TD": _term_deposit, "OD": _overdraft}.get(product)
+    result = (decide(customer, rules, now, period_end) if decide
+              else _product_loan(customer, product, rules, now, period_end))
+    pattern = result.reason == "no_need" and patterns.enough(found) and not _called_off(customer, product, rules, now)
+    # What they told the RM on following up outranks anything seen before.
+    if product in customer.not_interested and (pattern or result.disposition in ("recommendable", "needs_information")):
+        result = Assessment(product, "exclude", "not_interested", checks=result.checks)
+    elif pattern:
+        result = _likely(customer, product, rules, now, found, result.checks)
+    elif result.disposition == "recommendable":
+        result.intent = result.intent or "asked"
+    result.signals = found
+    return result
+
+
+def _called_off(c: Customer, product: str, rules: dict, now: datetime) -> bool:
+    """They recently said the need has gone. A pattern must not bring them back."""
+    return any(f.product == product and f.status == "confirmed" and f.kind in ("withdrawal", "enquiry_closed")
+               and (now.date() - f.stated_at.date()).days <= rules["evidence"]["need_days"] for f in c.facts)
+
+
+def _likely(c: Customer, product: str, rules: dict, now: datetime, found: list, checks: list[Check]) -> Assessment:
+    reason = found[0].code
+    if product in ("PL", "AL", "HL", "CC") and (stale := _stale(c, rules[product], now.date())):
+        return Assessment(product, "needs_information", stale[0].name, checks=checks + stale, intent="likely")
+    band = "medium" if patterns.total(found, rules) >= rules["likelihood"]["likely_medium"] else "low"
+    return Assessment(product, "recommendable", reason, band, checks=checks, intent="likely")
+
+
+def _stale(c: Customer, p: dict, today: date) -> list[Check]:
+    """Records too old to rely on."""
+    out = []
+    if (today - c.credit_checked_on).days > p["score_fresh_days"]:
+        out.append(Check("score_stale", None, f"Credit check dated {c.credit_checked_on}"))
+    if c.work_type == "salaried" and salary_credit_months(c, today) < 3:
+        months = p.get("income_fresh_months") or p["salaried"]["income_fresh_months"]
+        if c.salary_verified_on is None or c.salary_verified_on < add_months(today, -months):
+            on = f"{c.salary_verified_on.day} {c.salary_verified_on:%B %Y}" if c.salary_verified_on else "none on file"
+            out.append(Check("income_stale", None, f"Salary is not credited to us. Latest salary proof: {on}"))
+    return out
 
 
 def _failed(product: str, checks: list[Check]) -> Assessment | None:
@@ -100,21 +147,15 @@ def _personal_loan(c: Customer, rules: dict, now: datetime, period_end: date) ->
     shortest_end = age_on(c.dob, add_months(today, p["min_term_months"]))
     if shortest_end > group["max_age_at_end"]:
         checks.append(Check("age_limit", False, f"Would be {shortest_end} at the end of the shortest loan"))
-    stale: list[Check] = []
-
     checks.append(Check("score_low", c.credit_score >= p["min_score"], f"Credit score {c.credit_score}, minimum {p['min_score']}"))
     checks.append(Check("late_payment", c.max_days_late_12m < p["late_days_fail"], f"Latest payment delay {c.max_days_late_12m} days"))
-    if (today - c.credit_checked_on).days > p["score_fresh_days"]:
-        stale.append(Check("score_stale", None, f"Credit check dated {c.credit_checked_on}"))
 
+    stale = _stale(c, p, today)
     if salaried:
         monthly = c.salary_net_monthly or 0
         checks.append(Check("income_low", c.employed and monthly >= group["min_net_monthly"], f"Net salary {rupees(monthly)} a month"))
         if salary_credit_months(c, today) >= 3:
             checks.append(Check("income_seen", True, "Salary credited to their account in each of the last three months"))
-        elif c.salary_verified_on is None or c.salary_verified_on < add_months(today, -group["income_fresh_months"]):
-            on = f"{c.salary_verified_on.day} {c.salary_verified_on:%B %Y}" if c.salary_verified_on else "none on file"
-            stale.append(Check("income_stale", None, f"Salary is not credited to us. Latest salary proof: {on}"))
     else:
         lowest = min(c.owner_income.values(), default=0)
         monthly = lowest / 12
@@ -180,16 +221,59 @@ def _term_deposit(c: Customer, rules: dict, now: datetime, period_end: date) -> 
         return Assessment("TD", status, stand.block, evidence=stand.positive, checks=checks)
 
     recent = [f for f in stand.positive if (today - f.stated_at.date()).days <= rules["evidence"]["need_days"]]
-    trigger = next((t for t in p["triggers"] for d in c.deposits
-                    if d.close_reason == "matured_to_savings" and 0 <= (today - d.closed_on).days <= t["valid_days"]), None)
     if recent:
         if recent[-1].lump_sum is not True:
             return Assessment("TD", "needs_information", "lump_sum_unknown", evidence=recent, checks=checks)
         fresh = any(f.kind == "interest" and (today - f.stated_at.date()).days <= rules["evidence"]["interest_days"] for f in recent)
         return Assessment("TD", "recommendable", "recent_interest" if fresh else "matching_need", "high" if fresh else "medium", recent, checks=checks)
-    if trigger:
-        return Assessment("TD", "recommendable", trigger["code"], "low", checks=checks)
     return Assessment("TD", "no_current_recommendation", "no_need", checks=checks)
+
+
+def _product_loan(c: Customer, product: str, rules: dict, now: datetime, period_end: date) -> Assessment:
+    """Auto loan, home loan and credit card: the same checks, with each product's own limits."""
+    p, today = rules[product], now.date()
+    checks = _common_checks(c, p["min_age"], today)
+    term = p.get("min_term_months", 0)
+    at_end = age_on(c.dob, add_months(today, term))
+    if at_end > p["max_age_at_end"]:
+        checks.append(Check("age_limit", False, f"Would be {at_end}, the limit is {p['max_age_at_end']}"))
+    checks.append(Check("score_low", c.credit_score >= p["min_score"], f"Credit score {c.credit_score}, minimum {p['min_score']}"))
+    checks.append(Check("late_payment", c.max_days_late_12m < p["late_days_fail"], f"Latest payment delay {c.max_days_late_12m} days"))
+    if c.work_type == "salaried":
+        monthly = c.salary_net_monthly or 0
+        checks.append(Check("income_low", c.employed and monthly >= p["min_net_monthly"], f"Net salary {rupees(monthly)} a month"))
+    else:
+        lowest = min(c.owner_income.values(), default=0)
+        monthly = lowest / 12
+        checks.append(Check("income_low", lowest >= p["min_annual_income"], f"Lowest filed personal income {rupees(lowest)}"))
+    if "min_amount" in p:
+        smallest = emi(p["min_amount"], p["max_term_months"], p["illustration_rate_pct"])
+        cap = monthly * p["max_debt_share"]
+        checks.append(Check("debt_high", c.monthly_debt + smallest <= cap,
+                            f"Monthly debt {rupees(c.monthly_debt)} against a limit of {rupees(cap)}"))
+    if failed := _failed(product, checks):
+        return failed
+    if product in c.holds:
+        return Assessment(product, "exclude", "already_holds", checks=checks)
+    stand = position(c, product, now)
+    if stand.block:
+        status = "defer" if stand.block == "customer_deferred" else "exclude"
+        return Assessment(product, status, stand.block, evidence=stand.positive, checks=checks)
+    evidence, positive = rules["evidence"], stand.positive
+    age = lambda f: (today - f.stated_at.date()).days
+    promise = min((q for q in c.promises if q.product == product and q.due_on <= period_end), key=lambda q: q.due_on, default=None)
+    if promise and positive:
+        reason, band = "open_promise", "high"
+    elif any(f.kind == "interest" and age(f) <= evidence["interest_days"] for f in positive):
+        reason, band = "recent_interest", "high"
+    elif any(age(f) <= evidence["need_days"] and (f.kind == "need" or f.needed_on) for f in positive):
+        reason, band = "matching_need", "medium"
+    else:
+        return Assessment(product, "no_current_recommendation", "no_need", checks=checks)
+    if stale := _stale(c, p, today):
+        return Assessment(product, "needs_information", stale[0].name, evidence=positive, promise=promise,
+                          checks=checks + stale, intent="asked")
+    return Assessment(product, "recommendable", reason, band, positive, promise, checks)
 
 
 def eligible_deposits(c: Customer) -> list:

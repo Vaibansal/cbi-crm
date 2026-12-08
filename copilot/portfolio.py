@@ -34,7 +34,7 @@ def by_customer(rows: list[dict]) -> dict:
 
 def overview(ctx: Context) -> dict:
     today = ctx.now.date()
-    customers = repo.customers(ctx.conn, ctx.portfolios, ctx.now)
+    customers = ctx.book()
     history = by_customer(repo.balance_history(ctx.conn, [c.id for c in customers]))
     months = sorted({m for series in history.values() for m in series})[-12:]
 
@@ -43,14 +43,14 @@ def overview(ctx: Context) -> dict:
         products = {}
         for product in suitability.RECOMMENDABLE:
             result = suitability.assess(c, product, ctx.rules, ctx.now, ctx.period_end)
-            item = {"status": result.disposition, "band": result.band, "points": None,
+            item = {"status": result.disposition, "band": result.band, "points": None, "intent": result.intent,
                     "reason": headline(result, today) if result.disposition == "recommendable"
                     else LEFT_OUT_WORDS.get(result.reason, result.reason)}
             if result.disposition == "recommendable":
                 item["points"] = score(c, result, ctx.rules, ctx.now).total
                 # The same two tests a search applies: wanted within the month, and a message may be sent.
                 item["this_month"] = not (result.basis and result.basis.needed_on and result.basis.needed_on > ctx.period_end)
-                item["reachable"] = messaging.route(c, result, ctx.rules, ctx.templates, ctx.now)[1] is None
+                item["reachable"] = messaging.blocked_reason(c, result, ctx.rules, ctx.now) is None
             products[product] = item
         spend = defaultdict(float)
         for payment in purpose_payments(c.payments, today, 90):
@@ -76,7 +76,7 @@ def customer_360(ctx: Context, customer_id: str) -> dict:
     history = by_customer(repo.balance_history(ctx.conn, [c.id]))[c.id]
     months = sorted(history)[-12:]
     credits = salary_credit_months(c, today)
-    drafts = ctx.conn.execute("""SELECT d.draft_id, d.status, d.route, d.created_at, coalesce(d.edited_body, d.body) AS message
+    drafts = ctx.conn.execute("""SELECT d.draft_id, d.status, d.created_at, coalesce(d.edited_body, d.body) AS message
         FROM crm.message_draft d JOIN crm.recommendation r USING (recommendation_id) JOIN crm.query_run q USING (run_id)
         WHERE r.customer_id = %s AND q.rm_id = %s ORDER BY d.created_at DESC, d.ctid DESC LIMIT 5""",
                               [c.id, ctx.rm["rm_id"]]).fetchall()
@@ -95,7 +95,7 @@ def customer_360(ctx: Context, customer_id: str) -> dict:
                         "channel": f.channel, "said_at": f.stated_at}
                        for f in sorted(c.facts, key=lambda f: f.stated_at, reverse=True)],
         "messages": drafts, "today": today,
-        "can_message": {p: messaging.route(c, suitability.assess(c, p, ctx.rules, ctx.now, ctx.period_end),
-                                           ctx.rules, ctx.templates, ctx.now)[1] is None
+        "can_message": {p: messaging.blocked_reason(c, suitability.assess(c, p, ctx.rules, ctx.now, ctx.period_end),
+                                                    ctx.rules, ctx.now) is None
                         for p in suitability.RECOMMENDABLE},
     }

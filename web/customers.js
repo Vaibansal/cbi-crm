@@ -1,5 +1,5 @@
 // Every customer in the portfolio, filtered and sorted. A row opens the 360 view.
-import { h, load, money, badge, avatar, sentence, words, PRODUCT, STATUS, TIER, WORK } from './lib.js';
+import { h, load, money, badge, avatar, sentence, words, INTENT, PRODUCT, STATUS, TIER, WORK } from './lib.js';
 import { noFilters, apply, filterBar } from './filters.js';
 
 let filters = noFilters();
@@ -36,6 +36,7 @@ export function customersPage(redraw) {
     filterBar(all, filters, product, (p) => { product = p; }, redraw, (select) => [
       select('Suitability', 'status', Object.entries(STATUS)),
       select('Likelihood', 'band', [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]),
+      select('Source', 'intent', Object.entries(INTENT)),
     ]),
     h('section', { class: 'card' },
       h('table', {},
@@ -51,7 +52,7 @@ export function customersPage(redraw) {
             h('td', { class: 'num-cell' }, money(c.relationship_value)),
             h('td', { class: 'num-cell' }, money(c.deposits + c.investments)),
             h('td', { class: 'num-cell' }, c.loans + c.cards ? money(c.loans + c.cards) : '—'),
-            h('td', {}, p.status === 'recommendable' ? badge(p.band, p.band) : h('span', { class: 'muted' }, STATUS[p.status])),
+            h('td', {}, p.status === 'recommendable' ? h('span', { class: 'row' }, badge(p.band, p.band), badge(`intent-${p.intent}`, INTENT[p.intent])) : h('span', { class: 'muted' }, STATUS[p.status])),
             h('td', {}, c.days_since_contact === null ? 'Never' : c.days_since_contact === 0 ? 'Today' : c.days_since_contact === 1 ? 'Yesterday' : `${c.days_since_contact} days ago`),
             h('td', {}, c.whatsapp ? 'Yes' : h('span', { class: 'muted' }, 'No')));
         }))),

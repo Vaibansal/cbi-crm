@@ -57,10 +57,10 @@ def lists(conn):
     results = []
     for query in (q for q in CASES["queries"] if q["id"] in ("Q01", "Q03")):
         ctx = context(conn, query["rm"], now=datetime.fromisoformat(query["asked_at"]))
-        got = [x["customer_id"] for x in run_tool(ctx, "find_leads", {"product": "PL"})["data"]["leads"]]
+        got = [x["customer_id"] for x in run_tool(ctx, "find_leads", {"product": query.get("product", "PL")})["data"]["leads"]]
         results.append((got == query["expected_list"], f"{query['id']}: got {got}, expected {query['expected_list']}"))
         outcome = ranking.rank(repo.customers(conn, ctx.portfolios, ctx.now), ranking.Filters(period_end=ctx.period_end),
-                               ctx.rules, ctx.templates, ctx.now)
+                               ctx.rules, ctx.now)
         left = {c.id: code for c, code in outcome["left_out"]}
         for customer, code in query.get("expected_left_out", {}).items():
             results.append((left.get(customer) == code, f"{customer}: left out as {left.get(customer)}, expected {code}"))
@@ -90,11 +90,14 @@ def grounding(conn):
     leads = run_tool(ctx, "find_leads", {"product": "PL"})["data"]["leads"]
     results = []
     for lead in leads:
+        if lead["intent"] == "likely":
+            results.append((lead["evidence"] is None and bool(lead["breakdown"]), f"{lead['name']}: a pattern is shown as something they said"))
+            continue
         body = conn.execute("SELECT body FROM crm.interaction WHERE interaction_id = %s", [lead["evidence"]["interaction_id"]]).fetchone()["body"]
         results.append((lead["evidence"]["quote"] in body, f"{lead['name']}: the quote shown is not in the source conversation"))
     drafts = run_tool(ctx, "draft_messages", {"customer_ids": [x["customer_id"] for x in leads], "product": "PL"})["data"]["drafts"]
     results += [(d["status"] == "draft", f"{d['name']}: the drafted message did not pass the checks") for d in drafts]
-    return suite("grounding", "Evidence and drafts", "Is every quote shown real, and does every draft offered pass the checks?", True, results)
+    return suite("grounding", "Evidence and drafts", "Is every quote real, is no pattern shown as a quote, and does every draft pass the checks?", True, results)
 
 
 # ------------------------------------------------------------------ quality
@@ -176,7 +179,7 @@ def calls(brain):
     reader = "model" if brain else "patterns"
     return [suite("calls_seen", "Call reading, sample calls", "Used while building, so this only shows nothing broke.", False,
                   [score(x) for x in samples if x["id"] in sample_ids], reader),
-            suite("calls_new", "Call reading, unseen calls", "Calls never used for tuning: the honest measure.", False,
+            suite("calls_new", "Call reading, harder calls", "Harder calls. The first model run's misses here shaped one instruction change.", False,
                   [score(x) for x in samples if x["id"] not in sample_ids], reader)]
 
 
