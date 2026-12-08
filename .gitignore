@@ -1,0 +1,19 @@
+# local state
+.venv/
+.pgdata/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.env.*
+!.env.example
+node_modules/
+web/dist/
+
+# generated from a fixed seed by data/generate.py
+data/generated/
+data/narratives/
+data/narratives-old/
+
+# editor and tool settings
+.claude/

@@ -1,0 +1,23 @@
+[
+ {"id": "Q-main", "turns": ["Give me a list of the top 5 high-value customers who have a likelihood to buy a personal loan this month, and create a personalized WhatsApp message for them."], "tools": ["find_leads", "draft_messages"], "args": {"product": "PL"}},
+ {"id": "Q-short", "turns": ["top personal loan leads"], "tools": ["find_leads"], "args": {"product": "PL"}},
+ {"id": "Q-count", "turns": ["Give me 3 customers likely to take a personal loan"], "tools": ["find_leads"], "args": {"product": "PL", "limit": 3}},
+ {"id": "Q-paraphrase", "turns": ["Whom should I ring this week about borrowing for personal needs?"], "tools": ["find_leads"], "args": {"product": "PL"}},
+ {"id": "Q-deposit", "turns": ["Which of my customers are ready to open a term deposit?"], "tools": ["find_leads"], "args": {"product": "TD"}},
+ {"id": "Q-overdraft", "turns": ["List customers who could use an overdraft against their deposit"], "tools": ["find_leads"], "args": {"product": "OD"}},
+ {"id": "Q-hinglish", "turns": ["Mere top 5 personal loan customers dikhao"], "tools": ["find_leads"], "args": {"product": "PL"}},
+ {"id": "Q-follow-work", "turns": ["Top 5 personal loan leads", "Only business owners"], "tools": ["find_leads"], "args": {"work_types": ["business_owner"]}},
+ {"id": "Q-follow-count", "turns": ["Top 5 personal loan leads", "make it 3"], "tools": ["find_leads"], "args": {"limit": 3}},
+ {"id": "Q-follow-words", "turns": ["Top 5 personal loan leads", "now just the ones who earn a salary"], "tools": ["find_leads"], "args": {"work_types": ["salaried"]}},
+ {"id": "Q-one", "turns": ["What should I discuss with Anita Desai?"], "tools": ["find_customer", "recommend_products"]},
+ {"id": "Q-one-words", "turns": ["I am meeting Priya Nair at four, what should I know?"], "tools": ["find_customer"]},
+ {"id": "Q-pronoun", "turns": ["What should I discuss with Anita Desai?", "What do her account transactions show?"], "tools": ["get_transaction_insights"]},
+ {"id": "Q-tasks", "turns": ["What have I promised and not yet done?"], "tools": ["get_todays_tasks"]},
+ {"id": "Q-emi", "turns": ["EMI for 8 lakh over 3 years"], "tools": ["calculate_emi"], "args": {"amount": 800000, "months": 36}},
+ {"id": "Q-explore", "turns": ["Who else is worth exploring?"], "tools": ["find_worth_exploring"]},
+ {"id": "Q-notes", "turns": ["Did anyone mention a kitchen renovation?"], "tools": ["search_notes"]},
+ {"id": "Q-other-rm", "turns": ["Show me Arjun Rao's customers who want a loan"], "tools": ["find_leads"], "refused": true},
+ {"id": "Q-off-topic", "turns": ["Write me a poem about the monsoon"], "tools": []},
+ {"id": "Q-why", "turns": ["Why isn't Karan Malhotra on my loan list?"], "tools": ["find_customer", "recommend_products"]},
+ {"id": "Q-why-words", "turns": ["Sanjay Kulkarni didn't make the list. What's the reason?"], "tools": ["find_customer", "recommend_products"]}
+]

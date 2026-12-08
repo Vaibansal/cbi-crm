@@ -1,0 +1,14 @@
+# Python 3.12. The embedded database package has no builds for newer versions.
+anthropic==2.18.0
+fastapi==0.165.2
+langchain-core==1.9.2
+langgraph==1.2.25
+pgserver==0.1.4
+psycopg[binary]==3.3.10
+pydantic==2.14.4
+tzdata==2026.6
+uvicorn==0.56.0
+
+# tests
+httpx==0.29.0
+pytest==9.2.0

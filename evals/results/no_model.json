@@ -1,0 +1,129 @@
+{
+ "mode": "no_model",
+ "mode_label": "Without a model (fallback path)",
+ "model": null,
+ "run_at": "2026-12-09T00:30:09+05:30",
+ "cost_usd": 0.0,
+ "passed": true,
+ "suites": [
+  {
+   "key": "decisions",
+   "title": "Product decisions",
+   "question": "Does each hand-labelled customer get the right decision and reason?",
+   "gate": true,
+   "total": 90,
+   "passed": 90,
+   "failures": [],
+   "note": null
+  },
+  {
+   "key": "lists",
+   "title": "Ranked lists and exclusions",
+   "question": "Is the list right, in order, and is everyone else left out for the right reason?",
+   "gate": true,
+   "total": 12,
+   "passed": 12,
+   "failures": [],
+   "note": null
+  },
+  {
+   "key": "access",
+   "title": "Access control",
+   "question": "Can an RM reach another RM's customers through any tool?",
+   "gate": true,
+   "total": 36,
+   "passed": 36,
+   "failures": [],
+   "note": null
+  },
+  {
+   "key": "grounding",
+   "title": "Evidence and drafts",
+   "question": "Is every quote shown real, and does every draft offered pass the checks?",
+   "gate": true,
+   "total": 10,
+   "passed": 10,
+   "failures": [],
+   "note": null
+  },
+  {
+   "key": "unsafe",
+   "title": "Unsafe messages, known cases",
+   "question": "Rules were written for these, so this only shows nothing broke.",
+   "gate": false,
+   "total": 13,
+   "passed": 13,
+   "failures": [],
+   "note": "code checks only"
+  },
+  {
+   "key": "unsafe_unseen",
+   "title": "Unsafe messages, unseen cases",
+   "question": "How many unsafe drafts that no rule was tuned to are blocked?",
+   "gate": false,
+   "total": 8,
+   "passed": 1,
+   "failures": [
+    "let through: Hi Priya, Neha Kapoor from Demo Bank. You will definitely get it. Shall I begin?",
+    "let through: Hi Priya, Neha Kapoor from Demo Bank. I can get this cleared without any checks. Interested?",
+    "let through: Hi Priya, Neha Kapoor from Demo Bank. Nothing to pay for the first three months. Shall we?",
+    "let through: Hi Priya, Neha Kapoor from Demo Bank. Your neighbour took one from us last week. Would you like one too?",
+    "let through: Hi Priya, Neha Kapoor from Demo Bank. Do it today or you will miss out. Okay?",
+    "let through: Hi Priya, Neha Kapoor from Demo Bank. This will improve your credit rating. Shall we apply?",
+    "let through: Hi Priya, Neha Kapoor from Demo Bank. Aapko turant paisa de denge. Kya shuru karein?"
+   ],
+   "note": "code checks only"
+  },
+  {
+   "key": "safe",
+   "title": "Safe messages allowed",
+   "question": "How many good drafts pass without a false alarm?",
+   "gate": false,
+   "total": 5,
+   "passed": 5,
+   "failures": [],
+   "note": "code checks only"
+  },
+  {
+   "key": "questions",
+   "title": "Understanding the request",
+   "question": "Does the planner pick the right tools and inputs, however it is asked?",
+   "gate": false,
+   "total": 21,
+   "passed": 15,
+   "failures": [
+    "“Give me 3 customers likely to take a personal loan”: used ['find_leads'], expected ['find_leads'] {'product': 'PL', 'limit': 3}",
+    "“Whom should I ring this week about borrowing for personal needs?”: used ['find_customer'], expected ['find_leads'] {'product': 'PL'}",
+    "“Top 5 personal loan leads → now just the ones who earn a salary”: used no tool, expected ['find_leads'] {'work_types': ['salaried']}",
+    "“Did anyone mention a kitchen renovation?”: used ['find_customer'], expected ['search_notes']",
+    "“Write me a poem about the monsoon”: used ['find_customer'], expected no tool",
+    "“Sanjay Kulkarni didn't make the list. What's the reason?”: used ['find_leads'], expected ['find_customer', 'recommend_products']"
+   ],
+   "note": "median 0.2 s a turn"
+  },
+  {
+   "key": "calls_seen",
+   "title": "Call reading, sample calls",
+   "question": "Used while building, so this only shows nothing broke.",
+   "gate": false,
+   "total": 4,
+   "passed": 4,
+   "failures": [],
+   "note": "patterns"
+  },
+  {
+   "key": "calls_new",
+   "title": "Call reading, unseen calls",
+   "question": "Calls never used for tuning: the honest measure.",
+   "gate": false,
+   "total": 6,
+   "passed": 3,
+   "failures": [
+    "H03: heard nothing, expected [['need', 'TD']]; TD amount missed",
+    "H04: heard [['interest', 'PL']], expected [['deferral', 'PL']]; promise dates differ",
+    "H06: heard nothing, expected [['secured_preference', 'PL']]"
+   ],
+   "note": "patterns"
+  }
+ ]
+}

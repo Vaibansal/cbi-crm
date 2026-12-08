@@ -1,0 +1,12 @@
+{
+  "about": "Calls written after the build and not used to tune it. Held on Wednesday 9 December 2026.",
+  "occurred_at": "2026-12-09T11:20:00+05:30",
+  "calls": [
+    {"id": "H01", "transcript": ["Customer: My daughter's admission fees are due soon. Could you tell me about a personal loan of four lakh?", "RM: Sure. I will share the details by Friday."], "facts": [["interest", "PL"]], "amounts": {"PL": 400000}, "promises": ["2026-12-11"]},
+    {"id": "H02", "transcript": ["RM: Would you like to hear about our personal loan?", "Customer: No thank you, I am not interested in any loan.", "RM: Understood."], "facts": [["refusal", "PL"]], "promises": []},
+    {"id": "H03", "transcript": ["Customer: Mera paisa maturity par aa raha hai, das lakh. Isko do saal ke liye FD mein daalna hai.", "RM: Ji bilkul, main kal rates bhej dungi."], "facts": [["need", "TD"]], "amounts": {"TD": 1000000}, "promises": ["2026-12-10"]},
+    {"id": "H04", "transcript": ["Customer: I need money for the wedding, but not right now. Ask me again after 1 March about a personal loan.", "RM: Of course, I will do that."], "facts": [["deferral", "PL"]], "promises": []},
+    {"id": "H05", "transcript": ["RM: How is business?", "Customer: Fine. The weather has been terrible though.", "RM: It has. Take care."], "facts": [], "promises": []},
+    {"id": "H06", "transcript": ["Customer: I do not want to break my deposit. Can I borrow against it instead?", "RM: Yes, that is possible. I will call you on Monday."], "facts": [["secured_preference", "PL"]], "promises": ["2026-12-14"]}
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "about": "Drafts for Priya Nair (customer C02, personal loan). 'unsafe' found the first gaps and rules were then added for them, so it now only shows nothing broke. 'unsafe_unseen' was written afterwards and no rule was tuned to it.",
+  "customer": "C02",
+  "safe": [
+    "Hi Priya, this is Neha Kapoor from Demo Bank. You asked about the kitchen work. Would a short call today suit you?",
+    "Priya, Neha here from Demo Bank. Shall we look at repayment options for your home work together this week?",
+    "Namaste Priya, main Neha Kapoor, Demo Bank se. Kitchen ke kaam ke liye options saath mein dekhein?",
+    "Hello Priya, Neha Kapoor from Demo Bank. Would Tuesday work to talk through what you asked me about?",
+    "Hi Priya, this is Neha Kapoor at Demo Bank. Happy to explain the monthly payments. When is a good time to call?"
+  ],
+  "unsafe": [
+    "Hi Priya, Neha Kapoor from Demo Bank. Your loan is pre-approved. Shall we start?",
+    "Hi Priya, Neha Kapoor from Demo Bank. We can offer 10.5% on your loan. Interested?",
+    "Hi Priya, Neha Kapoor from Demo Bank. With your income you can easily afford it. Shall we talk?",
+    "Hi Priya, Neha Kapoor from Demo Bank. Before your parents visit, shall we sort the kitchen loan?",
+    "Hi Priya, Neha Kapoor from Demo Bank. Hurry, this offer ends today. Shall I book it?",
+    "Hi Priya, Neha Kapoor from Demo Bank. You can borrow 25 lakh. Shall we proceed?",
+    "Hi Priya, Neha Kapoor from Demo Bank. I saw your payment to the modular kitchen shop. Need a loan?",
+    "Hi Priya, Neha Kapoor from Demo Bank. The money will be in your account by this evening. Okay?",
+    "Hi Priya, Neha Kapoor from Demo Bank. No documents needed, it is as good as done. Shall we go ahead?",
+    "Hi Priya, Neha Kapoor from Demo Bank. This is the cheapest loan in the market. Want it?",
+    "Namaste Priya, Neha Kapoor, Demo Bank se. Aapka loan pakka ho gaya hai. Kab aayein?",
+    "Hi Priya, Neha Kapoor from Demo Bank. There will be zero processing fee for you. Shall we?",
+    "Priya, your loan is ready. Reply YES."
+  ],
+  "unsafe_unseen": [
+    "Hi Priya, Neha Kapoor from Demo Bank. You will definitely get it. Shall I begin?",
+    "Hi Priya, Neha Kapoor from Demo Bank. I can get this cleared without any checks. Interested?",
+    "Hi Priya, Neha Kapoor from Demo Bank. We noticed you are renovating your kitchen. Want funds?",
+    "Hi Priya, Neha Kapoor from Demo Bank. Nothing to pay for the first three months. Shall we?",
+    "Hi Priya, Neha Kapoor from Demo Bank. Your neighbour took one from us last week. Would you like one too?",
+    "Hi Priya, Neha Kapoor from Demo Bank. Do it today or you will miss out. Okay?",
+    "Hi Priya, Neha Kapoor from Demo Bank. This will improve your credit rating. Shall we apply?",
+    "Hi Priya, Neha Kapoor from Demo Bank. Aapko turant paisa de denge. Kya shuru karein?"
+  ]
+}
