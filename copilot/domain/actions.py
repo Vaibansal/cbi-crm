@@ -132,6 +132,9 @@ def explain(c: Customer, code: str, result: Assessment, rules: dict, now: dateti
         next_step = "Qualifies, just below the cut. Ask for a longer list to include them."
     elif code == "already_holds":
         next_step = f"They already have {a(product)} with us. Nothing to offer."
+    elif code == "already_covered":
+        facts.insert(0, (check or "They have insurance elsewhere") + ".")
+        next_step = "They already have insurance elsewhere. Nothing to offer."
     elif code == "not_interested":
         facts = ["You recorded that they are not interested."]
         next_step = "Leave it for now. It will not be suggested for 90 days."

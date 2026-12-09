@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .calc import add_months, day, rupees
-from .models import Customer, Payment
+from .models import COVER, Customer, Payment
 
 # Payments that can sit behind a plan worth borrowing for. Medical bills are left out on purpose.
 PLAN_WORDS = {"home_improvement": "home improvement", "wedding_services": "wedding services", "jewellery": "jewellery",
@@ -168,10 +168,22 @@ def savings_rising(c, today, cfg):
     return ("Savings rising every month", f"From {rupees(held[0])} to {rupees(held[-1])} in three months", None)
 
 
+def uncovered_exposure(c, today, cfg):
+    """Holds products at other institutions, and the last review of them found no insurance of any kind."""
+    reviewed = c.holdings_reviewed_on
+    if not reviewed or not 0 <= (today - reviewed).days <= cfg["review_days"]:
+        return None
+    held = [h for h in c.elsewhere if h.kind not in COVER]
+    if not held or len(held) < len(c.elsewhere):
+        return None
+    return ("Holds products elsewhere, no insurance",
+            f"{', '.join(h.label for h in held)}; no insurance of any kind when they were gone through on {day(reviewed)}", reviewed)
+
+
 DETECTORS = {f.__name__: f for f in (
     spend_for_plans, card_balance_high, loan_finished, vehicle_loan_finished, salary_rise, car_dealer_payment, cab_spend,
     property_payment, rent_regular, savings_built, other_bank_card, travel_spend, salary_with_us, deposit_matured_to_savings,
-    large_credit, idle_savings, savings_rising)}
+    large_credit, idle_savings, savings_rising, uncovered_exposure)}
 
 
 def detect(c: Customer, product: str, rules: dict, today: date) -> list[Signal]:

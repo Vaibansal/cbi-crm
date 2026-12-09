@@ -11,7 +11,8 @@
     {"product_id": "CUR", "name": "Business Current Account", "kind": "deposit", "recommendable": false, "available": true, "duplicate_allowed": true},
     {"product_id": "MF", "name": "Mutual Fund Holdings", "kind": "investment", "recommendable": false, "available": true, "duplicate_allowed": true},
     {"product_id": "HL", "name": "Home Loan", "kind": "loan", "recommendable": true, "available": true, "duplicate_allowed": false},
-    {"product_id": "CC", "name": "Credit Card", "kind": "card", "recommendable": true, "available": true, "duplicate_allowed": false}
+    {"product_id": "CC", "name": "Credit Card", "kind": "card", "recommendable": true, "available": true, "duplicate_allowed": false},
+    {"product_id": "INS", "name": "Insurance Cover", "kind": "insurance", "recommendable": true, "available": true, "duplicate_allowed": false}
   ],
   "rules": {
     "value_tier": {
@@ -251,6 +252,19 @@
         {
           "code": "salary_with_us",
           "strength": "supporting"
+        }
+      ]
+    },
+    "INS": {
+      "min_age": 25,
+      "max_age": 60,
+      "min_net_monthly": 30000,
+      "min_annual_income": 400000,
+      "signals": [
+        {
+          "code": "uncovered_exposure",
+          "strength": "strong",
+          "review_days": 365
         }
       ]
     },

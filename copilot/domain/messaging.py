@@ -50,6 +50,7 @@ OCCASIONS = {
     "property_payment": ("a home of your own", "apne ghar"), "rent_regular": ("a home of your own", "apne ghar"),
     "other_bank_card": ("a card that gives you more back", "zyada fayde wale card"),
     "travel_spend": ("your next trip", "agli trip"),
+    "uncovered_exposure": ("making sure your plans are protected", "apne plans ko surakshit rakhne"),
 }
 
 

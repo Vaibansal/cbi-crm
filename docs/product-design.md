@@ -4,7 +4,7 @@ Status: **built.** All thresholds are our own starting values for CBI Bank.
 
 ## 1. The job
 
-A relationship manager (RM) has about 500 customers and a few useful conversations a day. The question is not
+A relationship manager (RM) has a book of a few hundred customers and a few useful conversations a day. The question is not
 "who asked for a loan?", which an inbox answers. It is "**who is worth speaking to now, about what, and how do I
 open the conversation?**"
 

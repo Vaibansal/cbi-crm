@@ -14,7 +14,7 @@ from datetime import date, datetime
 
 from . import signals as patterns
 from .calc import add_months, age_on, emi, rupees
-from .models import Customer, Fact, Promise
+from .models import COVER, Customer, Fact, Promise
 
 POSITIVE = ("interest", "need")
 
@@ -79,7 +79,7 @@ def assess(customer: Customer, product: str, rules: dict, now: datetime, period_
         return Assessment(product, "service_existing", "open_application",
                           checks=[Check("Open application", False, f"{open_app['case_owner']}: {open_app['next_action']}")])
     found = patterns.detect(customer, product, rules, now.date())
-    decide = {"PL": _personal_loan, "TD": _term_deposit, "OD": _overdraft}.get(product)
+    decide = {"PL": _personal_loan, "TD": _term_deposit, "OD": _overdraft, "INS": _insurance}.get(product)
     result = (decide(customer, rules, now, period_end) if decide
               else _product_loan(customer, product, rules, now, period_end))
     pattern = result.reason == "no_need" and patterns.enough(found) and not _called_off(customer, product, rules, now)
@@ -283,6 +283,24 @@ def _product_loan(c: Customer, product: str, rules: dict, now: datetime, period_
         return Assessment(product, "needs_information", stale[0].name, evidence=stand.positive, promise=promise,
                           checks=checks + stale, intent="asked")
     return Assessment(product, "recommendable", reason, band, stand.positive, promise, checks)
+
+
+def _insurance(c: Customer, rules: dict, now: datetime, period_end: date) -> Assessment:
+    """Offered by age and income. Someone who already has insurance elsewhere is not offered another."""
+    p, today = rules["INS"], now.date()
+    age, cover = age_on(c.dob, today), [h for h in c.elsewhere if h.kind in COVER]
+    checks = [Check("age_limit", p["min_age"] <= age <= p["max_age"], f"Age {age}, cover is offered from {p['min_age']} to {p['max_age']}"),
+              _income(c, p)[1],
+              Check("already_covered", not cover, f"Has a {cover[0].label}" if cover else "No insurance recorded elsewhere")]
+    if failed := _failed("INS", checks):
+        return failed
+    stand = position(c, "INS", now)
+    if blocked := _blocked("INS", stand, checks):
+        return blocked
+    reason, band, promise = _asked(c, "INS", stand.positive, rules, today, period_end)
+    if not reason:
+        return _no_need("INS", checks)
+    return Assessment("INS", "recommendable", reason, band, stand.positive, promise, checks)
 
 
 def eligible_deposits(c: Customer) -> list:

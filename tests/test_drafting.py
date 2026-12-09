@@ -31,7 +31,7 @@ class Writer:
 
 def drafts(conn, writer):
     ctx = context(conn, "RM01", writer=writer, model="stand-in")
-    leads = run_tool(ctx, "find_leads", {"product": "PL"})["data"]["leads"]
+    leads = run_tool(ctx, "find_leads", {"product": "PL", "high_value_only": True, "whatsapp_reachable_only": True, "limit": 5})["data"]["leads"]
     free = [x["customer_id"] for x in leads]
     made = run_tool(ctx, "draft_messages", {"customer_ids": [x["customer_id"] for x in leads], "product": "PL"})["data"]["drafts"]
     return free, made
@@ -94,7 +94,7 @@ def test_an_edit_does_not_pass_when_the_model_cannot_check_it(database, monkeypa
 
 def test_every_message_is_written_for_its_own_customer(conn):
     ctx = context(conn, "RM01")
-    ids = [x["customer_id"] for x in run_tool(ctx, "find_leads", {"product": "PL"})["data"]["leads"]]
+    ids = [x["customer_id"] for x in run_tool(ctx, "find_leads", {"product": "PL", "high_value_only": True, "whatsapp_reachable_only": True, "limit": 5})["data"]["leads"]]
     made = run_tool(ctx, "draft_messages", {"customer_ids": ids, "product": "PL"})["data"]["drafts"]
     bodies = [d["message"].split(".", 1)[1] for d in made]   # beyond the greeting
     assert len(set(bodies)) >= 4, bodies

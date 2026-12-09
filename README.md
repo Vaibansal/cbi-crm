@@ -9,8 +9,8 @@ The assistant breaks the request into tool calls, retrieves the customers and th
 high-value ones, checks which products suit them, scores how likely each is to buy, ranks them, and drafts a
 checked WhatsApp message for each. Every step is shown as it happens. The RM approves; nothing is ever sent.
 
-It ranks six products: personal loan, auto loan, home loan, credit card, term deposit and overdraft against a
-deposit. A customer can be on a list because they **asked**, or because their records make it **likely**. Why each
+It ranks seven products: personal loan, auto loan, home loan, credit card, term deposit, overdraft against a
+deposit and insurance. A customer can be on a list because they **asked**, or because their records make it **likely**. Why each
 rule is what it is: [product design](docs/product-design.md).
 
 It runs on **CBI Bank**, a fictional bank with synthetic data. A hosted copy is at
@@ -28,7 +28,7 @@ ineligible customer eligible.
 | Retrieve customer and transaction data | Typed tools over Postgres, limited to the RM's own portfolio | [tools/](copilot/tools), [repo.py](copilot/repo.py) |
 | Identify high-value customers | Top 10% by relationship value within their segment | [ranking.py](copilot/domain/ranking.py) |
 | Estimate likelihood to buy | Heuristics: what they asked, and signals in their transactions, scored with reasons | [signals.py](copilot/domain/signals.py), [likelihood.py](copilot/domain/likelihood.py) |
-| Recommend suitable products | Eligibility rules for six products, then the next best action | [rules.py](copilot/domain/rules.py), [nba.py](copilot/domain/nba.py) |
+| Recommend suitable products | Eligibility rules for seven products, then the next best action | [rules.py](copilot/domain/rules.py), [nba.py](copilot/domain/nba.py) |
 | Write personalised outreach | One message per customer from their own records, checked, then approved by the RM | [messages.py](copilot/tools/messages.py) |
 | Break down the task and keep context | A plan and act loop, one saved thread per conversation | [graph.py](copilot/agent/graph.py) |
 
@@ -89,7 +89,7 @@ demo do not last.
 
 1. **Find and message leads.** Ask the main question: two customers who asked and three whose records suggest it,
    each marked. Then ask `Only business owners`, or `Top customers likely to buy an auto loan`.
-2. **From a refusal to an action.** Under the list, open "Not on the list, and what to do" → Sunita Rao → "They
+2. **From a refusal to an action.** Under the list, open "Closest to qualifying, and what to do" → Sunita Rao → "They
    agreed to WhatsApp" → "Run the list again". Then ask `Why isn't Karan Malhotra on my loan list?`
 3. **A call changes the plan.** Anita Desai is on the loan list as *Likely*. Customers → Anita Desai → Add a call →
    "Anita's call" → Read → Confirm. She becomes *Asked* and moves to number 2, a promise becomes a task, and nothing
@@ -303,7 +303,7 @@ With the model (`claude-opus-5`, the normal path) and without it (the fallback):
 
 | Suite | Kind | With the model | Without |
 |---|---|---|---|
-| Product decisions for 39 hand-labelled customers, six products | Gate | 234 of 234 | 234 of 234 |
+| Product decisions for 42 hand-labelled customers, seven products | Gate | 294 of 294 | 294 of 294 |
 | Ranked lists and left-out reasons | Gate | 12 of 12 | 12 of 12 |
 | Access control across the tools | Gate | 36 of 36 | 36 of 36 |
 | Quotes are real, no pattern is shown as a quote, drafts pass checks | Gate | 10 of 10 | 10 of 10 |
@@ -347,8 +347,8 @@ so an old recommendation can be traced to the rules that produced it.
 
 - **One shared sign-in, not one per user.** It keeps strangers off a hosted copy. The RM is still picked on screen
   and sent in a header, and the System log shows all portfolios; a bank would sign each person in and give them a role.
-- **Synthetic data.** 10 RMs and 5,000 customers; two RMs' portfolios have transactions. Core banking, credit
-  bureau and WhatsApp are simulated.
+- **Synthetic data.** Two RMs with 150 customers each, including what each holds at other banks (cards from a credit check; deposits,
+  funds and insurance only when they told the RM). Core banking, credit bureau and WhatsApp are simulated.
 - **No learning yet.** Signals and points are set by hand and nothing is trained. Outcomes are recorded for later.
 - **Signals are untested.** On synthetic transactions they show how the method works, not that they predict a purchase.
   Only accounts with the bank are visible.

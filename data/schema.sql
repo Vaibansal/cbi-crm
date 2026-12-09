@@ -14,7 +14,7 @@ CREATE SCHEMA crm;
 CREATE TABLE config.product (
   product_id        text PRIMARY KEY,            -- PL, TD, SAV, CC, MF, ...
   name              text NOT NULL,
-  kind              text NOT NULL CHECK (kind IN ('deposit','investment','loan','card')),
+  kind              text NOT NULL CHECK (kind IN ('deposit','investment','loan','card','insurance')),
   recommendable     boolean NOT NULL DEFAULT false, -- the assistant can rank it
   available         boolean NOT NULL DEFAULT true,
   duplicate_allowed boolean NOT NULL DEFAULT true
@@ -77,7 +77,19 @@ CREATE TABLE bank.customer (
   work_type          text NOT NULL CHECK (work_type IN ('salaried','professional','business_owner','other')),
   preferred_language text NOT NULL CHECK (preferred_language IN ('en','hinglish')),
   kyc_valid_until    date,
-  customer_since     date NOT NULL
+  customer_since     date NOT NULL,
+  holdings_reviewed_on date          -- when an RM last went through what they hold at other institutions
+);
+
+-- What a customer holds elsewhere. A credit check shows cards; the rest is known only if they told the RM.
+CREATE TABLE bank.external_holding (
+  holding_id  text PRIMARY KEY,
+  customer_id text NOT NULL REFERENCES bank.customer,
+  institution text NOT NULL,
+  kind        text NOT NULL CHECK (kind IN ('credit_card','fixed_deposit','mutual_fund','life_insurance','health_insurance')),
+  amount      numeric(14,2),        -- card limit, deposit or fund value, or sum assured
+  source      text NOT NULL CHECK (source IN ('credit_bureau','told_to_rm')),
+  recorded_on date NOT NULL
 );
 
 CREATE TABLE bank.salary_record (

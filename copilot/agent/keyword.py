@@ -6,18 +6,19 @@ from __future__ import annotations
 
 import re
 
+from ..domain.catalogue import NOUN
 from .brain import Step, ToolCall, Turn
 
-PRODUCT_WORDS = {"TD": r"term deposit|fixed deposit|\bfds?\b", "OD": r"overdraft|against (a |the |their )?deposit",
+PRODUCT_WORDS = {"INS": r"insurance|life cover|term plan", "TD": r"term deposit|fixed deposit|\bfds?\b", "OD": r"overdraft|against (a |the |their )?deposit",
                  "AL": r"\b(auto|car|vehicle) loans?\b|\b(buy|new) (a )?car\b", "HL": r"home loans?|housing loans?|mortgage",
                  "CC": r"credit cards?", "PL": r"personal loan|\bloan\b"}
-NOT_OFFERED = r"gold loan|insurance|mutual fund|\bsip\b|business loan|education loan|demat"
+NOT_OFFERED = r"gold loan|mutual fund|\bsip\b|business loan|education loan|demat"
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "ten": 10, "fifteen": 15, "twenty": 20}
 STOP_WORDS = {"What", "Who", "Show", "Give", "Find", "Draft", "Create", "Tell", "Same", "Only", "And", "The", "Should",
               "Can", "Calculate", "Personal", "Loan", "Term", "Deposit", "WhatsApp", "Search", "Today", "My", "Make",
               "How", "Is", "Are", "For", "With", "Top", "List", "Do", "Please", "Customers", "Overdraft", "Monday", "January",
               "Why", "Which", "Does", "Policy", "Rule", "May", "Message", "Anyone", "Whom"}
-CAN_RANK = "I can rank personal loans, auto loans, home loans, credit cards, term deposits and overdrafts."
+CAN_RANK = "I can rank " + ", ".join(NOUN.values()) + "."
 HELP = ("I couldn't follow that. Try: \"top 5 for an auto loan with messages\", \"what should I do today\", "
         "\"only business owners\", "
         "\"what should I discuss with <name>\", \"why isn't <name> on my list\", \"what are my tasks today\" "
@@ -149,8 +150,12 @@ class KeywordBrain:
             filters["work_types"] = kinds
         if re.search(r"everyone|any work|all work", low):
             filters.pop("work_types", None)
+        if re.search(r"high.value|top.tier|best customers", low):
+            filters["high_value_only"] = True
         if re.search(r"all tiers|not just high.value|any value|all customers", low):
             filters["high_value_only"] = False
+        if re.search(r"whatsapp|message|draft", low):
+            filters["whatsapp_reachable_only"] = True
         if re.search(r"high.likelihood|most likely only|only high band", low):
             filters["only_high_likelihood"] = True
         return filters
@@ -165,7 +170,7 @@ class KeywordBrain:
             return self._call(turn, "draft_messages", {"customer_ids": ids, "product": data["filters"]["product"]})
         asked = data["filters"]["limit"]
         if not ids:
-            return self._say(f"No one qualifies on those filters. {data['left_out_total']} customers with something on record were left out, with reasons.")
+            return self._say("No one qualifies on those filters. The customers closest to qualifying are listed, with reasons.")
         parts = [f"{len(ids)} of your customers {'qualifies' if len(ids) == 1 else 'qualify'}" + (f", fewer than the {asked} you asked for" if len(ids) < asked else "")
                  + f". First is {data['leads'][0]['name']}: {data['leads'][0]['why']}."]
         if drafting:

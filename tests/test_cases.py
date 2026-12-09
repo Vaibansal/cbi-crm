@@ -41,7 +41,7 @@ def test_customer(conn, case):
 
 def leads_for(conn, query):
     ctx = context(conn, query["rm"], now=datetime.fromisoformat(query["asked_at"]))
-    result = run_tool(ctx, "find_leads", {"product": query.get("product", "PL")})
+    result = run_tool(ctx, "find_leads", {"product": query.get("product", "PL"), "high_value_only": True, "whatsapp_reachable_only": True, "limit": 5})
     assert result["ok"], result
     return result["data"]
 
@@ -52,7 +52,7 @@ def test_top_five(conn):
 
 def test_everyone_left_out_has_the_right_reason(conn):
     ctx = context(conn, TOP_FIVE["rm"], now=BEFORE_CALL)
-    outcome = ranking.rank(repo.customers(conn, ctx.portfolios, ctx.now), ranking.Filters(period_end=ctx.period_end),
+    outcome = ranking.rank(repo.customers(conn, ctx.portfolios, ctx.now), ranking.Filters(tier="1", channel="whatsapp", limit=5, period_end=ctx.period_end),
                            ctx.rules, ctx.now)
     left = {c.id: code for c, code in outcome["left_out"]}
     assert {c: left.get(c) for c in TOP_FIVE["expected_left_out"]} == TOP_FIVE["expected_left_out"]

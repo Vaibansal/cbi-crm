@@ -25,7 +25,7 @@ LEFT_OUT_WORDS = {
     "tier_3": "Outside high value", "tier_insufficient_history": "Too new to be ranked by value", "below_top_n": "Qualifies, just below the cut",
     "work_type": "Different work type", "below_band": "Interest is not recent enough", "kyc_expired": "KYC has expired",
     "lump_sum_unknown": "Lump sum not confirmed", "no_eligible_deposit": "No deposit to borrow against",
-    "already_holds": "Already has one with us", "not_interested": "Said not interested", "messaged_recently": "Offered something recently",
+    "already_holds": "Already has one with us", "already_covered": "Already has insurance elsewhere", "not_interested": "Said not interested", "messaged_recently": "Offered something recently",
 }
 # Ordered so the cases closest to qualifying come first.
 LEFT_OUT_ORDER = ["below_top_n", "open_application", "no_whatsapp_permission", "income_stale",
@@ -85,7 +85,7 @@ def stages(customers: list, filters: ranking.Filters, funnel: dict, read_ms: int
     said = sum(f.status == "confirmed" for c in customers for f in c.facts)
     patterned = funnel.get("likely", 0)
     product = a(filters.product)
-    who = ["high value (top tenth by relationship value)" if filters.tier else "any value"]
+    who = ["high value (in the bank's top tenth by relationship value)" if filters.tier else "any value"]
     if filters.work_types:
         who.append(" or ".join(w.replace("_", " ") for w in filters.work_types))
     out = [{"label": "Retrieve customer and transaction data", "count": funnel["in_portfolio"],
@@ -106,23 +106,29 @@ def stages(customers: list, filters: ranking.Filters, funnel: dict, read_ms: int
 @tool("find_leads",
       "Rank the signed-in RM's own customers for one product using the bank's rules. Each lead is 'asked' (the customer "
       "said so) or 'likely' (their records suggest it). Returns the ranked list with reasons and points, the funnel, and "
-      "who was left out and why. Use this for any request for a list of customers.",
+      "who came closest and why they were left out. Use this for any request for a list of customers. Apply only the "
+      "filters the user actually asked for.",
       {"product": {"type": "string", "enum": list(PRODUCTS),
                    "description": "PL personal loan, AL auto or car loan, HL home loan, CC credit card, TD term or fixed "
                                   "deposit, OD overdraft against deposit"},
-       "limit": {"type": "integer", "description": "How many to return, 1 to 20. Default 5."},
-       "high_value_only": {"type": "boolean", "description": "Tier 1 only. Default true."},
+       "limit": {"type": "integer", "description": "How many to return, 1 to 20. Use the number the user gave; leave it out if "
+                                                   "they gave none (10 are shown)."},
+       "high_value_only": {"type": "boolean", "description": "Set true only if the user asked for high-value or top-tier "
+                                                             "customers. Otherwise leave it out: every customer is considered."},
        "work_types": {"type": "array", "items": {"type": "string", "enum": ["salaried", "professional", "business_owner"]},
-                      "description": "Restrict to these kinds of work"},
-       "only_high_likelihood": {"type": "boolean", "description": "Keep the high band only"},
-       "whatsapp_reachable_only": {"type": "boolean", "description": "Only customers who can be messaged on WhatsApp. Default true."},
+                      "description": "Restrict to these kinds of work, only if the user said so"},
+       "only_high_likelihood": {"type": "boolean", "description": "Set true only if the user asked for the high likelihood "
+                                                                  "band specifically. 'Likely' or 'top' alone does not mean this."},
+       "whatsapp_reachable_only": {"type": "boolean", "description": "Set true only if the user asked for WhatsApp messages or "
+                                                                     "WhatsApp contact. Otherwise leave it out, for example "
+                                                                     "when they want a plain list or mention email."},
        "needed_by": {"type": "string", "description": "Last date of the period, YYYY-MM-DD. Default: end of this month."},
        "portfolio_owner": {"type": "string", "description": "Set only if the user names another relationship manager's customers"}},
       ["product"], title="Ranked your customers",
       summary=lambda d: "{in_portfolio} in your portfolio, {after_value_filter} after your filters, {suitable} suitable, "
                         "{reachable} reachable, {returned} returned".format(**d["funnel"]))
-def find_leads(ctx: Context, product: str, limit: int = 5, high_value_only: bool = True, work_types: list | None = None,
-               only_high_likelihood: bool = False, whatsapp_reachable_only: bool = True, needed_by: str | None = None,
+def find_leads(ctx: Context, product: str, limit: int = 10, high_value_only: bool = False, work_types: list | None = None,
+               only_high_likelihood: bool = False, whatsapp_reachable_only: bool = False, needed_by: str | None = None,
                portfolio_owner: str | None = None) -> dict:
     if portfolio_owner and portfolio_owner.strip().lower() not in ctx.rm["name"].lower():
         repo.audit(ctx.conn, ctx.now, ctx.rm["rm_id"], "access_denied", {"asked_for": portfolio_owner, "question": ctx.question})
@@ -159,7 +165,7 @@ def find_leads(ctx: Context, product: str, limit: int = 5, high_value_only: bool
             item |= actions.explain(c, code, result, ctx.rules, ctx.now, ctx.rm["name"])
         left_out.append(item)
     return {"query_id": query_id, "filters": filters.as_dict(), "rule_version": ctx.rule_version, "funnel": outcome["funnel"],
-            "leads": leads, "left_out": left_out[:12], "left_out_total": len(left_out), "stages": outcome["stages"]}
+            "leads": leads, "left_out": left_out[:12], "stages": outcome["stages"]}
 
 
 @tool("plan_my_day",

@@ -11,7 +11,7 @@ export function artifactsOf(turn, index) {
 
   const leads = data('find_leads')[0];
   const drafts = data('draft_messages').flatMap((d) => d.drafts);
-  if (leads) add('leads', `Top ${leads.leads.length} for ${aProduct(leads.filters.product)}`, 'list', (view, redraw) => leadList(leads, drafts, view, redraw));
+  if (leads) add('leads', leads.leads.length ? `Top ${leads.leads.length} for ${aProduct(leads.filters.product)}` : `No leads for ${aProduct(leads.filters.product)}`, 'list', (view, redraw) => leadList(leads, drafts, view, redraw));
   const advice = data('recommend_products')[0];
   if (advice) add('customer', advice.name, 'person', (view, redraw) => customerCard(advice, data('get_transaction_insights')[0], drafts, redraw));
   if (!leads && !advice && drafts.length) add('drafts', 'Messages', 'message', (view, redraw) => h('div', { class: 'stack' },
@@ -67,10 +67,9 @@ function leadList(found, drafts, view, redraw) {
           outcome(lead, view, redraw),
           h('a', { class: 'more', href: `#customer/${lead.customer_id}` }, 'Open customer 360', icon('arrow', 16))));
     }),
-    found.left_out_total > 0 && h('details', { class: 'leftout', open: view[`${key}:out`], onToggle: (e) => { view[`${key}:out`] = e.target.open; } },
-      h('summary', {}, `Not on the list, and what to do (${found.left_out_total})`),
-      found.left_out.map((m) => leftOut(m, view, `${key}:${m.customer_id}`, redraw)),
-      found.left_out_total > found.left_out.length && h('p', { class: 'muted small' }, `The ${found.left_out.length} closest to qualifying are shown.`)));
+    found.left_out.length > 0 && h('details', { class: 'leftout', open: view[`${key}:out`], onToggle: (e) => { view[`${key}:out`] = e.target.open; } },
+      h('summary', {}, 'Closest to qualifying, and what to do'),
+      found.left_out.map((m) => leftOut(m, view, `${key}:${m.customer_id}`, redraw))));
 }
 
 function leftOut(m, view, key, redraw) {

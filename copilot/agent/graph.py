@@ -42,7 +42,7 @@ def evidence(result: dict) -> dict:
     if not result["ok"]:
         return {"error": result["error"]}
     data = result["data"]
-    return {key: data[key] for key in ("query_id", "filters", "funnel", "left_out", "left_out_total") if key in data}
+    return {key: data[key] for key in ("query_id", "filters", "funnel", "left_out") if key in data}
 
 
 def remember(memory: dict, name: str, args: dict, result: dict) -> dict:
@@ -67,8 +67,8 @@ def carried(memory: dict) -> list[str]:
     if filters := memory.get("lead_filters"):
         kinds = " or ".join(k.replace("_", " ") for k in filters.get("work_types") or [])
         words = [NOUN[filters.get("product", "PL")],
-                 "high value" if filters.get("high_value_only", True) else "any value", kinds,
-                 f"top {filters.get('limit', 5)}"]
+                 "high value" if filters.get("high_value_only") else "any value", kinds,
+                 "WhatsApp only" if filters.get("whatsapp_reachable_only") else "", f"up to {filters.get('limit', 10)}"]
         items.append("Last search: " + ", ".join(w for w in words if w))
     if names := memory.get("lead_names"):
         items.append("Last list: " + ", ".join(n.split()[0] for n in names[:6]))

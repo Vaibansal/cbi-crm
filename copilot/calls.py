@@ -72,7 +72,9 @@ def read_call(ctx: Context, customer_id: str, transcript: str, occurred_at: date
 
 
 def _top(ctx: Context) -> list[dict]:
-    return run_tool(ctx, "find_leads", {"product": "PL"})["data"]["leads"]
+    """The month's top five high-value personal-loan leads, shown on the call screen to see what a confirmation changed."""
+    return run_tool(ctx, "find_leads", {"product": "PL", "high_value_only": True, "whatsapp_reachable_only": True,
+                                        "limit": 5})["data"]["leads"]
 
 
 def confirm_call(ctx: Context, interaction_id: str, decisions: list[dict], promises: list[dict]) -> dict:

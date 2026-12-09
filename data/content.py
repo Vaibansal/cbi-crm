@@ -74,33 +74,13 @@ OPENERS = {"en": ["", "Short call. ", "At the branch. ", "Quick catch-up. ", "Cu
 CLOSERS = {"en": ["", " Nothing further needed.", " All sorted on the spot.", " Was in good spirits.", " In a hurry, so kept it short.", " Thanked the team.", " Will visit again next month."],
            "hinglish": ["", " Aur kuch nahi chahiye.", " Wahin par kaam ho gaya.", " Khush the.", " Jaldi mein the.", " Team ko thanks bola.", " Agle mahine phir aayenge."]}
 
-# Personal-loan interest by purpose, used in P03 to P10 only.
-PL_QUOTES = {
-    "home_repairs": {"en": ["The bathroom is leaking again, what would a personal loan for repairs cost me?", "We are fixing the roof this month and I may need a personal loan.", "Can you tell me the EMI on a personal loan for the kitchen work?"],
-                     "hinglish": ["Ghar ki marammat ke liye personal loan ki EMI kitni hogi?", "Chhat theek karwani hai, personal loan mil sakta hai?", "Kitchen ke kaam ke liye personal loan dekhna hai."]},
-    "wedding": {"en": ["My brother's wedding is this month, can I get a personal loan?", "What are the personal loan options for wedding expenses?", "I would like a personal loan for the reception costs."],
-                "hinglish": ["Bhai ki shaadi hai, personal loan ke baare mein bataiye.", "Shaadi ke kharch ke liye personal loan chahiye.", "Reception ke liye personal loan ki EMI bataiye."]},
-    "course_fees": {"en": ["I have joined a data course, could a personal loan cover the fees?", "My certification fees are due, what is the personal loan process?", "Is a personal loan sensible for a one-year course?"],
-                    "hinglish": ["Course ki fees ke liye personal loan mil jayega?", "Fees bharni hai, personal loan ka process kya hai?", "Ek saal ke course ke liye personal loan dekh raha hoon."]},
-    "moving": {"en": ["We are shifting to Chennai this month, what would a personal loan look like?", "Movers are expensive, can I take a small personal loan?", "I need a personal loan for the move and the new furniture."],
-               "hinglish": ["Shifting ke liye personal loan chahiye.", "Naye sheher mein ja rahe hain, personal loan ki EMI kya hogi?", "Furniture aur shifting ke liye personal loan dekhna hai."]},
+# What a customer holds at other institutions. The names are made up, like everything here.
+INSTITUTIONS = {
+    "credit_card": ["Harbor Bank", "Metro Savings Bank", "Zenith Bank", "Crestline Bank"],
+    "fixed_deposit": ["Harbor Bank", "Metro Savings Bank", "Zenith Bank", "Unity Small Finance Bank"],
+    "mutual_fund": ["Orion Mutual Fund", "Lumen Asset Management", "Peak Funds"],
+    "life_insurance": ["Shield Life", "Anchor Assurance", "Evergreen Life"],
+    "health_insurance": ["Careway Health", "Evergreen Health", "Anchor Health"],
 }
-PL_NEED = {
-    "home_repairs": {"en": "The repair bill is due at the end of December and I would like to spread the cost.", "hinglish": "Marammat ka bill December ke end mein dena hai, kharch baantna chahta hoon."},
-    "wedding": {"en": "The caterer must be paid this month and I would rather pay in instalments.", "hinglish": "Caterer ko isi mahine paise dene hain, kishton mein dena behtar hoga."},
-    "course_fees": {"en": "The fees are due in December and I would prefer to pay over a year.", "hinglish": "Fees December mein deni hai, ek saal mein baant kar dena chahta hoon."},
-    "moving": {"en": "The movers want payment in December and I want to spread it out.", "hinglish": "Movers ko December mein paise dene hain, thoda thoda karke dena hai."},
-}
-PL_END = {
-    "refusal": {"en": ["I do not want a loan, please do not bring it up again.", "No loans for me, thank you."], "hinglish": ["Mujhe loan nahi chahiye, dobara mat poochiye.", "Loan ki baat mat kijiye, nahi lena."]},
-    "withdrawal": {"en": ["My bonus came through, so I no longer need the loan.", "We have postponed it, please drop my loan request."], "hinglish": ["Bonus mil gaya, ab loan ki zaroorat nahi.", "Plan cancel ho gaya, loan request hata dijiye."]},
-    "secured_preference": {"en": ["I would rather borrow against my fixed deposit.", "I prefer an overdraft on my deposit to a personal loan."], "hinglish": ["Main FD par overdraft lena pasand karunga.", "Personal loan se behtar FD ke against lena hai."]},
-    "deferral": {"en": ["Let us talk about the loan in February.", "Call me about this after January."], "hinglish": ["Loan ki baat February mein karenge.", "January ke baad is par baat karte hain."]},
-}
-PL_BUSINESS = {"en": ["I want a personal loan to buy stock for the shop.", "Can a personal loan pay for a new machine at the workshop?"],
-               "hinglish": ["Dukaan ka maal lene ke liye personal loan chahiye.", "Workshop ki machine ke liye personal loan mil sakta hai?"]}
-TD_QUOTES = {"en": ["I want to place a lump sum for one year.", "I have some money from a property sale and want to lock it in for a year.", "Can I put my bonus away in one go for twelve months?", "I would like a fixed return on a one-time amount."],
-             "hinglish": ["Ek saal ke liye ek saath rakam rakhni hai.", "Bonus ko ek saal ke liye fix karna hai.", "Ek baar mein paisa jama karke fixed return chahiye.", "Property ke paise ek saal ke liye rakhne hain."]}
-TD_UNSURE = {"en": ["I want to set money aside but have not decided how.", "I should start putting something away."], "hinglish": ["Paise alag rakhne hain, abhi tay nahi kiya kaise.", "Kuch paisa jodna shuru karna hai."]}
-TD_END = {"refusal": {"en": ["No fixed deposits please.", "I do not want to lock my money in."], "hinglish": ["FD nahi karni.", "Paisa lock nahi karna."]},
-          "deferral": {"en": ["Ask me about the deposit in February.", "I will think about a deposit after January."], "hinglish": ["FD ki baat February mein karenge.", "January ke baad deposit dekhenge."]}}
+HOLDING_WORDS = {"credit_card": "a credit card", "fixed_deposit": "a fixed deposit", "mutual_fund": "a mutual fund",
+                 "life_insurance": "a life policy", "health_insurance": "a health policy"}

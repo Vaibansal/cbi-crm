@@ -63,9 +63,9 @@ def connect():
 
 def is_loaded() -> bool:
     with connect() as conn:
-        # The newest column stands for the whole schema, so an older database is rebuilt.
-        return conn.execute("""SELECT count(*) > 0 AS ok FROM information_schema.columns
-                               WHERE table_schema = 'crm' AND table_name = 'message_draft' AND column_name = 'based_on'""").fetchone()["ok"]
+        # The newest table stands for the whole schema, so an older database is rebuilt.
+        return conn.execute("""SELECT count(*) > 0 AS ok FROM information_schema.tables
+                               WHERE table_schema = 'bank' AND table_name = 'external_holding'""").fetchone()["ok"]
 
 
 def use_scratch(name: str) -> None:

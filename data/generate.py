@@ -22,9 +22,10 @@ CASE_NOTES = json.loads((ROOT / "case_notes.json").read_text(encoding="utf8"))  
 SET = json.loads((ROOT / "settings.json").read_text(encoding="utf8"))
 ASOF = datetime.fromisoformat(CASES["as_of"])
 MONTHS = [date(y, m, calendar.monthrange(y, m)[1]).isoformat() for y, m in [(2025, 12)] + [(2026, m) for m in range(1, 12)]]
-PORTFOLIOS = [f"P{i:02}" for i in range(1, 11)]
-DEMO = ("P01", "P02")  # the two demo RMs: AI text, and no background loan evidence
-RM_NAMES = [r["name"] for r in CASES["rms"]] + ["Naina Pai", "Dev Nath", "Alka Shah", "Ravi Ghosh", "Tara Sethi", "Mohan Sen", "Asha Mehta", "Uma Roy"]
+PORTFOLIOS = [r["portfolio"] for r in CASES["rms"]]   # the two demo RMs
+PER_RM = 150                                           # customers in each RM's book
+RM_NAMES = [r["name"] for r in CASES["rms"]]
+BUREAU_DATE = "2026-11-30"                             # the credit check that shows cards at other banks
 SEED = 190127
 TABLES = {}
 for _table, _body in re.findall(r"CREATE TABLE ([\w.]+) \((.*?)\n\);", (ROOT / "schema.sql").read_text(encoding="utf8"), re.S):
@@ -60,67 +61,6 @@ def stamp(d, r):
 
 
 # ------------------------------------------------------------ customers
-
-def loan_evidence(c, r):
-    """A personal-loan conversation for a background customer in P03 to P10."""
-    lang = c["language"]
-    purpose = r.choice(list(C.PL_QUOTES))
-    day = between(r, "2026-11-30", "2026-12-07")
-    main = dict(product="PL", kind="interest", channel=r.choice(["call", "branch"]), status="confirmed", stated_at=stamp(day, r),
-                quote=r.choice(C.PL_QUOTES[purpose][lang]), purpose=purpose, use="personal", needed_on=f"2026-12-{r.randint(15, 31)}")
-    if r.random() < .4:
-        main.update(amount=r.randrange(1, 25) * 100000, term_months=r.choice([12, 24, 36, 48, 60]))
-    outcome = r.choice(["plain", "plain", "promise", "need", "open", "refusal", "withdrawal", "secured_preference", "deferral",
-                        "business", "stale_score", "late", "proposed", "later"])
-    if outcome in C.PL_END:
-        main["stated_at"] = stamp(between(r, "2026-11-11", "2026-11-25"), r)
-        end = dict(product="PL", kind=outcome, channel="call", status="confirmed", stated_at=stamp(day, r), quote=r.choice(C.PL_END[outcome][lang]))
-        if outcome == "deferral":
-            end["defer_until"] = "2027-02-01"
-        c["facts"] += [main, end]
-        return
-    if outcome == "promise":
-        c["promises"].append(dict(product="PL", due_on=f"2026-12-{r.randint(9, 16):02}", what="Send the EMI illustration the customer asked for"))
-    elif outcome == "need":
-        main.update(kind="need", quote=C.PL_NEED[purpose][lang], needed_on="2026-12-31")
-    elif outcome == "open":
-        c["open_applications"].append(dict(product="PL", opened_on="2026-12-07", case_owner="Loan Operations", next_action=r.choice(["Review documents", "Collect signed form", "Verify employer"])))
-    elif outcome == "business":
-        main.update(quote=r.choice(C.PL_BUSINESS[lang]), purpose="inventory", use="business")
-    elif outcome == "stale_score":
-        c["credit"]["checked_on"] = "2026-09-11"
-    elif outcome == "late":
-        c["credit"]["max_days_late_12m"] = r.randint(30, 60)
-    elif outcome == "proposed":
-        main["status"] = "proposed"
-    elif outcome == "later":
-        main["needed_on"] = "2027-02-20"
-    c["facts"].append(main)
-
-
-def deposit_evidence(c, r):
-    lang = c["language"]
-    main = dict(product="TD", kind="need", channel=r.choice(["call", "branch"]), status="confirmed", stated_at=stamp(between(r, "2026-11-30", "2026-12-07"), r),
-                quote=r.choice(C.TD_QUOTES[lang]), lump_sum=True, term_months=12)
-    outcome = r.choice(["plain", "plain", "open", "refusal", "deferral", "unsure", "proposed", "matured", "kyc"])
-    if outcome == "matured":
-        amount = max(10000, min(c["personal_value"].values()) // 5000 * 1000)
-        c["deposits"].append(dict(amount=amount, holders="sole", lien=False, matures_on="2026-11-20", opened_on="2025-11-20", closed_on="2026-11-20", close_reason="matured_to_savings"))
-        return
-    if outcome == "open":
-        c["open_applications"].append(dict(product="TD", opened_on="2026-12-07", case_owner="Branch Operations", next_action="Confirm funding account"))
-    elif outcome in C.TD_END:
-        main = dict(product="TD", kind=outcome, channel="call", status="confirmed", stated_at=main["stated_at"], quote=r.choice(C.TD_END[outcome][lang]))
-        if outcome == "deferral":
-            main["defer_until"] = "2027-02-01"
-    elif outcome == "unsure":
-        main.update(lump_sum=None, term_months=None, quote=r.choice(C.TD_UNSURE[lang]))
-    elif outcome == "proposed":
-        main["status"] = "proposed"
-    elif outcome == "kyc":
-        c["kyc_valid_until"] = "2026-11-12"
-    c["facts"].append(main)
-
 
 # How often a behaviour appears among customers. The same rates apply to everyone: no name is picked to answer a question.
 HABITS = {"rent": .35, "raise": .18, "vehicle_finished": .11, "dealer": .14, "cab": .12, "property": .20, "other_card": .35,
@@ -185,6 +125,42 @@ def case_loans(c):
     return [dict(product="CC", spend=debt * 20, opened=opened)]
 
 
+def held_elsewhere(c, r, listed=None):
+    """What the customer holds at other institutions. A credit check shows cards. The rest is known only when an RM
+    has been through it with them, so only reviewed customers have deposits, funds or insurance on record."""
+    income, floor, reviewed = monthly_income(c), min(c["personal_value"].values()), c.get("holdings_reviewed_on")
+    held = [dict(h) for h in listed or []]
+    if listed is None:   # background customers: the same rates for everyone
+        if "other_card" in c["habits"]:
+            held.append(dict(kind="credit_card", amount=round(income * r.uniform(1, 4), -4), source="credit_bureau"))
+        if reviewed:
+            for kind, rate, low, high in (("fixed_deposit", .22, .05, .20), ("mutual_fund", .30, .03, .15)):
+                if r.random() < rate:
+                    held.append(dict(kind=kind, amount=round(floor * r.uniform(low, high), -3), source="told_to_rm"))
+            if r.random() < .35:
+                held.append(dict(kind="life_insurance", amount=round(income * 12 * r.uniform(8, 15), -5), source="told_to_rm"))
+            if r.random() < .40:
+                held.append(dict(kind="health_insurance", amount=r.choice([5, 10, 20]) * 100000, source="told_to_rm"))
+    elif "other_card" in c["habits"] and not any(h["kind"] == "credit_card" for h in held):
+        held.append(dict(kind="credit_card", amount=round(income * r.uniform(1, 4), -4), source="credit_bureau"))
+    for h in held:
+        h["institution"] = h.get("institution") or r.choice(C.INSTITUTIONS[h["kind"]])
+        h["recorded_on"] = BUREAU_DATE if h["source"] == "credit_bureau" else reviewed
+    return held
+
+
+def holdings_note(c, lang):
+    """What the RM wrote down after going through what the customer holds elsewhere."""
+    first = c["name"].split()[0]
+    held = [f"{C.HOLDING_WORDS[h['kind']]} with {h['institution']}" for h in c["elsewhere"]]
+    covered = any(h["kind"].endswith("insurance") for h in c["elsewhere"])
+    if lang == "hinglish":
+        return (f"{first} ke saath dekha ki doosri jagah kya hai: {', '.join(held) if held else 'hamare account ke alawa kuch nahi'}. "
+                + ("Insurance hai." if covered else "Insurance abhi kuch nahi hai."))
+    return (f"Went through what {first} holds elsewhere: {', '.join(held) if held else 'nothing besides the accounts with us'}. "
+            + ("Insurance is in place." if covered else "No insurance of any kind so far."))
+
+
 def add_customers():
     people = [expanded(c) for c in CASES["customers"]]
     for raw, c in zip(CASES["customers"], people):
@@ -192,12 +168,13 @@ def add_customers():
         c["since"] = "2026-10-01" if c["id"] == "C29" else between(rng(c["id"] + ":since"), "2010-01-01", "2020-12-31").isoformat()
         c["loans"] = case_loans(c)
         c["habits"] = set(c.get("behaviour", []))   # hand-written cases show only what their label says
+        c["elsewhere"] = held_elsewhere(c, rng(c["id"] + ":elsewhere"), listed=c.get("elsewhere", []))
         for d in c["deposits"] if c["deposits"] else []:
             d.setdefault("opened_on", add_months(date.fromisoformat(d["matures_on"]), -24).isoformat())
     names = sorted({f"{a} {b}" for a in C.FIRST for b in C.LAST} - {c["name"] for c in people} - set(RM_NAMES))
     rng("names").shuffle(names)
     for p in PORTFOLIOS:
-        for j in range(500 - sum(c["portfolio"] == p for c in people)):
+        for j in range(PER_RM - sum(c["portfolio"] == p for c in people)):
             cid = f"B{p[1:]}_{j + 1:03}"
             r = rng(cid)
             work = r.choices(["salaried", "professional", "business_owner"], [75, 10, 15])[0]
@@ -223,11 +200,8 @@ def add_customers():
             if "maturing" in c["habits"] and floor > 400000:
                 c["deposits"].append(dict(amount=int(floor * .12) // 1000 * 1000, holders="sole", lien=False,
                                           matures_on=f"2026-12-{r.randint(15, 30)}", opened_on="2025-12-01"))
-            if p not in DEMO:
-                if r.random() < .08:
-                    loan_evidence(c, r)
-                if r.random() < .08:
-                    deposit_evidence(c, r)
+            c["holdings_reviewed_on"] = between(rng(cid + ":review"), "2026-02-01", "2026-12-01").isoformat() if rng(cid + ":reviewed").random() < .60 else None
+            c["elsewhere"] = held_elsewhere(c, rng(cid + ":elsewhere"))
             people.append(c)
     return people
 
@@ -278,7 +252,10 @@ def build(cache=None):
         cid, p, since, r = c["id"], c["portfolio"], c["since"], rng(c["id"] + ":history")
         party(cid, c["name"], "person", p, since)
         put("bank.customer", customer_id=cid, preferred_name=c["name"].split()[0], date_of_birth=c["dob"], resident=c["resident"], retail_segment=c["segment"],
-            work_type=c["work_type"], preferred_language=c["language"], kyc_valid_until=c["kyc_valid_until"], customer_since=since)
+            work_type=c["work_type"], preferred_language=c["language"], kyc_valid_until=c["kyc_valid_until"], customer_since=since,
+            holdings_reviewed_on=c.get("holdings_reviewed_on"))
+        for j, h in enumerate(c["elsewhere"]):
+            put("bank.external_holding", holding_id=f"{cid}_e{j}", customer_id=cid, **h)
         if c["work_type"] == "salaried":
             put("bank.salary_record", customer_id=cid, **c["salary"])
         else:
@@ -288,8 +265,7 @@ def build(cache=None):
         credit["monthly_debt_payments"] = credit.pop("monthly_debt")
         put("bank.credit_check", customer_id=cid, **credit)
         money(c, r, party, account, balance, put)
-        if p in DEMO:
-            transactions.add(c, rng(cid + ":txn"), put)
+        transactions.add(c, rng(cid + ":txn"), put)
         for purpose, active in c["whatsapp_permission"].items():
             label = purpose.replace("_", " ")
             if not active and r.random() < .55:
@@ -308,8 +284,9 @@ def build(cache=None):
             total[owner[b["account_id"]]] += b["balance"]
     for c in people:
         tiers[c["segment"]].append((c["id"], total[c["id"]] if c["since"] <= MONTHS[-3] else None))
+    # The cut-offs are the bank's, measured on the background customers, so the hand-written ones do not move them.
     for group in tiers.values():
-        values = sorted((v for _, v in group if v is not None), reverse=True)
+        values = sorted((v for cid, v in group if v is not None and cid.startswith("B")), reverse=True)
         top, mid = (values[math.ceil(len(values) * share) - 1] for share in (.1, .3))
         for cid, v in group:
             put("crm.value_tier", customer_id=cid, as_of_month=MONTHS[-1], relationship_value=v, tier="insufficient_history" if v is None else "1" if v >= top else "2" if v >= mid else "3")
@@ -406,16 +383,16 @@ def conversations(c, r, cache, briefs, put):
         visits = {"C06", "C09", "C10", "C03", "C07", "C11", "C12", "C17", "C18", "C27", "C28"}
         add(stamp(between(r, start, "2026-11-01"), r), "branch" if cid in visits else "call", "")
         for i, _ in history: i["body"] = CASE_NOTES[i["interaction_id"]]
-    elif p in DEMO:
+    else:
         t, other = r.sample(fits, 2)
         first = between(r, start, "2026-07-29")
         second = between(r, first + timedelta(days=21), "2026-12-03")
         add(stamp(first, r), r.choice(["call", "branch", "whatsapp"]), plain(t), situation=t[4])
         add(stamp(second, r), r.choice(["call", "branch", "whatsapp"]), plain(t, True), situation=f"{t[5]}. Also: {other[4]}")
-    else:
-        for t in r.sample(fits, max(0, r.randint(1, 4) - len(history))):
-            add(stamp(between(r, start, "2026-12-03"), r), r.choice(["call", "branch", "whatsapp", "email"]), plain(t), direction=r.choice(["inbound", "inbound", "outbound"]))
-    if p in DEMO and cid.startswith("B"):
+        if c.get("holdings_reviewed_on"):
+            note = holdings_note(c, lang)
+            add(stamp(date.fromisoformat(c["holdings_reviewed_on"]), r), r.choice(["call", "branch"]), note, situation=note)
+    if cid.startswith("B"):
         who = dict(customer=c["name"], rm=RM_NAMES[int(p[1:]) - 1], work=c["work_type"], language=lang)
         briefs[cid] = who | {"notes": []}
         for i, brief in history:
@@ -476,8 +453,9 @@ def relationships(people, rows, party, account, balance, put):
     family, referred, pairs = Counter(), Counter(), set()
     surname = defaultdict(list)
     for c in background: surname[c["name"].split()[-1]].append(c)
-    while len(pairs) < 150:
-        a, b = r.sample(r.choice(list(surname.values())), 2)
+    shared = [group for group in surname.values() if len(group) >= 2]
+    while len(pairs) < 50:
+        a, b = r.sample(r.choice(shared), 2)
         pair = tuple(sorted([a["id"], b["id"]]))
         near = a["portfolio"] == b["portfolio"] or r.random() < .12
         if pair in pairs or not near or family[a["id"]] >= 2 or family[b["id"]] >= 2: continue
@@ -485,14 +463,14 @@ def relationships(people, rows, party, account, balance, put):
         family.update(pair)
         link(pair[0], "family_of", pair[1], max(a["since"], b["since"]))
     done = set()
-    while len(done) < 90:
+    while len(done) < 30:
         new, old = r.sample(background, 2)
         if new["id"] in done or old["since"] >= new["since"] or referred[old["id"]] >= 2 or (new["portfolio"] != old["portfolio"] and r.random() > .05): continue
         done.add(new["id"])
         referred[old["id"]] += 1
         link(new["id"], "referred_by", old["id"], new["since"], "service_only")
     borrowers = [c for c in background if any(x["product"] == "HL" for x in c["loans"])]
-    for b in r.sample(borrowers, 40):
+    for b in r.sample(borrowers, 20):
         guarantor = r.choice([c for c in background if c is not b and (c["portfolio"] == b["portfolio"] or r.random() < .02)])
         opened = next(x["opened"] for x in b["loans"] if x["product"] == "HL").isoformat()
         link(guarantor["id"], "guarantees", b["id"] + "_HL", max(opened, guarantor["since"]), "service_only", True)

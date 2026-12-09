@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 from psycopg.types.json import Jsonb
 
-from .domain.models import Customer, Deposit, Fact, Payment, Promise
+from .domain.models import Customer, Deposit, Fact, Holding, Payment, Promise
 
 
 def new_id(prefix: str) -> str:
@@ -100,6 +100,7 @@ def customers(conn, portfolios: list[str], now: datetime, ids: list[str] | None 
                              JOIN s ON s.customer_id = r.customer_id
                              WHERE o.outcome = 'not_interested' AND o.recorded_at <= %(now)s
                                AND o.recorded_at >= (%(now)s)::timestamptz - interval '90 days'""")
+    elsewhere = grouped("SELECT r.* FROM bank.external_holding r JOIN s USING (customer_id) ORDER BY recorded_on, holding_id")
     offers = grouped("""SELECT r.customer_id, max(a.acted_at) AS at FROM crm.rm_action a
                         JOIN crm.recommendation r USING (recommendation_id) JOIN s ON s.customer_id = r.customer_id
                         WHERE a.action = 'simulated_send' AND a.acted_at <= %(now)s GROUP BY r.customer_id""")
@@ -142,6 +143,9 @@ def customers(conn, portfolios: list[str], now: datetime, ids: list[str] | None 
             holds={x["product_id"] for x in holds[i]},
             not_interested={x["product_id"] for x in turned_down[i]},
             last_offer=offers[i][0]["at"].date() if offers[i] else None,
+            elsewhere=[Holding(h["kind"], h["institution"], float(h["amount"]) if h["amount"] is not None else None, h["source"],
+                               h["recorded_on"]) for h in elsewhere[i]],
+            holdings_reviewed_on=r["holdings_reviewed_on"],
         ))
     return out
 

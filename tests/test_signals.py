@@ -16,7 +16,7 @@ NEHA, ARJUN = {"X-RM-ID": "RM01"}, {"X-RM-ID": "RM02"}
 
 
 def leads(ctx, product, limit=5):
-    return run_tool(ctx, "find_leads", {"product": product, "limit": limit})["data"]["leads"]
+    return run_tool(ctx, "find_leads", {"product": product, "limit": limit, "whatsapp_reachable_only": True})["data"]["leads"]
 
 
 @pytest.mark.parametrize("product", PRODUCTS)

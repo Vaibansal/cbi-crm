@@ -15,10 +15,10 @@ from .rules import Assessment, assess, on_record, rm_notes
 @dataclass
 class Filters:
     product: str = "PL"
-    tier: str | None = "1"        # "high value" means tier 1; None means any tier
+    tier: str | None = None       # "high value" means tier 1; None means any tier
     period_end: date | None = None
-    limit: int = 5
-    channel: str | None = "whatsapp"
+    limit: int = 10
+    channel: str | None = None    # "whatsapp" keeps only customers who may be messaged there
     work_types: list[str] | None = None
     min_band: str | None = None   # "high" keeps only the high band
 

@@ -64,7 +64,7 @@ function detail(redraw) {
           c.evidence.map((f) => h('blockquote', {}, `“${f.quote}”`, h('cite', {}, `${f.channel}, ${shortDate(f.said_at)} · ${f.status}`))),
           h('ul', { class: 'checks' }, c.explanation.checks.map((k) => h('li', { class: k.passed === false ? 'no' : k.passed ? 'ok' : 'unknown' }, `${k.passed === true ? '✓' : k.passed === false ? '✕' : '?'} ${k.detail}`))),
           c.message && h('div', { class: 'bubble' }, c.message))))),
-    leftOut?.left_out_total > 0 && h('section', { class: 'card' }, h('h2', {}, `Left out, and why (${leftOut.left_out_total})`),
+    leftOut?.left_out?.length > 0 && h('section', { class: 'card' }, h('h2', {}, 'Closest to qualifying, and why they were left out'),
       table(['Customer', 'Reason'], leftOut.left_out.map((x) => ({ cells: [x.name, x.reason] })))),
   ];
 }

@@ -51,6 +51,25 @@ class Payment:
     counterparty: str
 
 
+HOLDING_WORDS = {"credit_card": "credit card", "fixed_deposit": "fixed deposit", "mutual_fund": "mutual fund",
+                 "life_insurance": "life policy", "health_insurance": "health policy"}
+COVER = ("life_insurance", "health_insurance")
+
+
+@dataclass
+class Holding:
+    """Something the customer holds at another institution."""
+    kind: str
+    institution: str
+    amount: float | None
+    source: str          # credit_bureau, or told_to_rm
+    recorded_on: date
+
+    @property
+    def label(self) -> str:
+        return f"{HOLDING_WORDS[self.kind]} with {self.institution}"
+
+
 @dataclass
 class Customer:
     id: str
@@ -87,3 +106,5 @@ class Customer:
     holds: set[str] = field(default_factory=set)                    # products with an open account
     not_interested: set[str] = field(default_factory=set)           # products they turned down when the RM asked
     last_offer: date | None = None                                  # last marketing message the RM approved
+    elsewhere: list[Holding] = field(default_factory=list)          # what they hold at other institutions
+    holdings_reviewed_on: date | None = None                        # when an RM last went through it with them

@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import anthropic
 
 from .. import config
+from ..domain.catalogue import NOUN
 from ..tools import specs
 from .brain import Step, ToolCall, Turn
 from .schemas import Drafts, Extraction, Verdicts
@@ -36,8 +37,8 @@ You find things out with the tools and explain what they return. The bank's rule
 suitable and how customers rank, so never add, drop or reorder customers yourself, and never state a fact, number or \
 date that a tool did not give you.
 
-You can rank six products: personal loan, auto loan, home loan, credit card, term deposit and overdraft against deposit. \
-For anything else, such as a gold loan, insurance or mutual funds, say you cannot rank it and name the six. Never answer \
+You can rank these products: {products}. \
+For anything else, such as a gold loan or mutual funds, say you cannot rank it and name the ones you can. Never answer \
 with a different product in its place.
 
 A lead is "asked" (the customer said so) or "likely" (their records suggest it). Never describe a likely lead as having \
@@ -46,6 +47,9 @@ asked or wanting it.
 How to work:
 - "What should I do today", "who needs me now": call plan_my_day.
 - A request for a list of customers: call find_leads. If messages are wanted too, call draft_messages for the returned ids.
+- Apply only the filters the user stated. Never add one on your own: "likely" or "top" does not mean high value or the \
+high likelihood band, and a list is not limited to WhatsApp unless they ask for WhatsApp messages. If you had to pick \
+something they did not say, such as how many to show, say so.
 - A follow-up such as "only business owners" or "make it ten" changes the previous request: call find_leads again with \
 the earlier filters plus the change.
 - A question about one customer: find_customer, then recommend_products, and get_transaction_insights if their \
@@ -84,7 +88,7 @@ and an empty list if nothing is wrong."""
 
 EXTRACT = """Read this call between a bank relationship manager and a customer, held on {today}. Record what the \
 customer said about a personal loan (PL), an auto or car loan (AL), a home loan (HL), a credit card (CC), a term deposit \
-(TD) or borrowing against a deposit (OD).
+(TD), borrowing against a deposit (OD) or insurance cover (INS).
 
 - kind:
   interest: they ask about, ask for, or say they want or may take the product itself, for example its EMI or rate.
@@ -147,7 +151,7 @@ class ClaudeBrain:
     def next_step(self, turn: Turn) -> Step:
         response = self._send(
             "plan the next step", self.client.beta.messages.create, max_tokens=8000, output_config={"effort": EFFORT},
-            system=SYSTEM.format(rm=turn.rm["name"], bank=config.BANK, today=turn.today),
+            system=SYSTEM.format(rm=turn.rm["name"], bank=config.BANK, today=turn.today, products=", ".join(NOUN.values())),
             tools=specs(), tool_choice={"type": "none" if turn.final else "auto"},
             messages=turn.history, cache_control={"type": "ephemeral"})
         usage = self.trace[-1]

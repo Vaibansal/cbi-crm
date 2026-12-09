@@ -19,7 +19,7 @@ def events(question, headers=NEHA, session="api"):
 
 @pytest.fixture(scope="module")
 def drafts():
-    found = events("Top 5 customers for a personal loan with WhatsApp messages", session="drafts")
+    found = events("Top 5 high-value customers for a personal loan with WhatsApp messages", session="drafts")
     result = next(e for e in found if e["type"] == "result" and e["tool"] == "draft_messages")
     return {d["customer_id"]: d for d in result["data"]["drafts"]}
 

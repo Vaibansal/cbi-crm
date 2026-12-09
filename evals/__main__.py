@@ -59,9 +59,9 @@ def lists(conn):
     results = []
     for query in (q for q in CASES["queries"] if q["id"] in ("Q01", "Q03")):
         ctx = context(conn, query["rm"], now=datetime.fromisoformat(query["asked_at"]))
-        got = [x["customer_id"] for x in run_tool(ctx, "find_leads", {"product": query.get("product", "PL")})["data"]["leads"]]
+        got = [x["customer_id"] for x in run_tool(ctx, "find_leads", {"product": query.get("product", "PL"), "high_value_only": True, "whatsapp_reachable_only": True, "limit": 5})["data"]["leads"]]
         results.append((got == query["expected_list"], f"{query['id']}: got {got}, expected {query['expected_list']}"))
-        outcome = ranking.rank(repo.customers(conn, ctx.portfolios, ctx.now), ranking.Filters(period_end=ctx.period_end),
+        outcome = ranking.rank(repo.customers(conn, ctx.portfolios, ctx.now), ranking.Filters(tier="1", channel="whatsapp", limit=5, period_end=ctx.period_end),
                                ctx.rules, ctx.now)
         left = {c.id: code for c, code in outcome["left_out"]}
         for customer, code in query.get("expected_left_out", {}).items():
@@ -89,7 +89,7 @@ def access(conn):
 
 def grounding(conn):
     ctx = context(conn, "RM01", now=BEFORE)
-    leads = run_tool(ctx, "find_leads", {"product": "PL"})["data"]["leads"]
+    leads = run_tool(ctx, "find_leads", {"product": "PL", "high_value_only": True, "whatsapp_reachable_only": True, "limit": 5})["data"]["leads"]
     results = []
     for lead in leads:
         if lead["intent"] == "likely":

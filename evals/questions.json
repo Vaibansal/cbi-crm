@@ -25,5 +25,6 @@
  {"id": "Q-card", "turns": ["Which customers should I offer a credit card to?"], "tools": ["find_leads"], "args": {"product": "CC"}},
  {"id": "Q-car-words", "turns": ["Anyone about to buy a car?"], "tools": ["find_leads"], "args": {"product": "AL"}},
  {"id": "Q-plan", "turns": ["What should I do today?"], "tools": ["plan_my_day"]},
- {"id": "Q-unsupported", "turns": ["Who is likely to buy health insurance?"], "tools": []}
+ {"id": "Q-unsupported", "turns": ["Who is likely to take a gold loan?"], "tools": []},
+ {"id": "Q-insurance", "turns": ["Which of my customers hold products at other banks but have no insurance?"], "tools": ["find_leads"], "args": {"product": "INS"}}
 ]
