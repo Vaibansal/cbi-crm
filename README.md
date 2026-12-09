@@ -14,7 +14,8 @@ deposit and insurance. A customer can be on a list because they **asked**, or be
 rule is what it is: [product design](docs/product-design.md).
 
 It runs on **CBI Bank**, a fictional bank with synthetic data. A hosted copy is at
-[crm.bansalbuilds.com](https://crm.bansalbuilds.com) (sign-in shared separately).
+[crm.bansalbuilds.com](https://crm.bansalbuilds.com), also reachable at
+[cbi-crm.onrender.com](https://cbi-crm.onrender.com) (the same app; sign-in shared separately).
 
 **The idea behind the design: the language model handles language, code handles decisions.** The model
 understands the request, picks tools and writes. The bank's rules decide who is suitable and how customers rank.
